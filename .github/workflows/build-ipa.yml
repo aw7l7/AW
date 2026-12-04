@@ -23,42 +23,40 @@ jobs:
         run: gem install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen
+        run: xcodegen generate
 
-      - name: Build Xcode project
-        xcodebuild \
-          -workspace AW.xcworkspace \
-          -scheme AW \
-          -configuration Release \
-          -quiet \
-          CODE_SIGNING_ALLOWED=NO \
-          CODE_SIGNING_REQUIRED=NO
-
-      - name: Export IPA
-        run: |
-          xcodebuild -exportArchive \
-            -workspace AW.xcworkspace \
-            -scheme AW \
-            -configuration Release \
-            -exportPath ./AW.ipa \
-            -exportOptionsPlist export-options.plist
-
-      - name: Upload IPA as Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AW-ipa
-          path: AW.ipa
-          retention-days: 30
-
-      - name: Export options plist
+      - name: Create export options plist
         run: |
           cat > export-options.plist << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-              <key>method</key>
-              <string>app-store</string>
+            <key>method</key>
+            <string>app-store</string>
           </dict>
           </plist>
           EOF
+
+      - name: Build and Archive Xcode project
+        run: |
+          xcodebuild archive \
+            -project AW.xcodeproj \
+            -scheme AW \
+            -configuration Release \
+            -archivePath build/AW.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -r build/AW.xcarchive/Products/Applications/*.app build/ipa/Payload/
+          cd build/ipa && zip -r ../AW.ipa Payload
+
+      - name: Upload IPA as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AW-ipa
+          path: build/AW.ipa
