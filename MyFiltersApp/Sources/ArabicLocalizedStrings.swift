@@ -26,7 +26,7 @@ enum AWStrings: String {
     case a100 = "A100"
     case a110 = "A110"
     case a200 = "A200"
-    case originalFilter = "أصلي"
+case originalFilter = "فلتر أصلي"
     case cancel = "إلغاء"
 }
 
