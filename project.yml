@@ -1,14 +1,13 @@
-project: MyFiltersApp
 name: AW
 options:
-  bundleIdPrefix: "com.myfiltersapp"
-  deploymentTarget: "15.0"
-  useAutolayout: true
-  useXCAssets: true
+  bundleIdPrefix: com.myfiltersapp.aw
+  deploymentTarget:
+    iOS: "15.0"
+  usesXcassets: true
 schemes:
   - AW
 targets:
-  - name: AW
+  AW:
     type: application
     platforms:
       - ios
@@ -32,9 +31,9 @@ targets:
     settings:
       default:
         SWIFT_VERSION: "5.7"
-        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
         INFOPLIST_FILE: AW/Info.plist
-  - name: AWTests
+  AWTests:
     type: unit-test
     platforms:
       - ios
@@ -43,4 +42,3 @@ targets:
     settings:
       default:
         SWIFT_VERSION: "5.7"
-EOF
