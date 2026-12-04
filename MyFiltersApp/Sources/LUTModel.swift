@@ -226,7 +226,7 @@ class FilterManager: ObservableObject {
                 // Apply intensity mix
                 let intensity = filterIntensity
                 let mixed = mixWithOriginal(output, original: ciImage, ratio: intensity)
-                filteredImage =UIImage(ciImage: mixed)
+                filteredImage = UIImage(ciImage: mixed)
                 appliedFilters = [.a100]
             }
 
