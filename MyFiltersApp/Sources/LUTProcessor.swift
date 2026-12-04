@@ -96,12 +96,23 @@ func applyLUTtoVideoAsset(_ cubeURL: URL, to asset: AVAsset, intensity: Double) 
 
     let videoTracks = try await asset.loadTracks(withMediaType: .video)
     guard let videoTrack = videoTracks.first,
-          let compositionVideoTrack = composition.addTrack(withMediaType: .video, preferredTrackID: kCMPersistentKeyFormatInvalid) else {
-        throw NSError(domain: "LUTProcessor", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to add video track"])
+          let compositionVideoTrack = composition.addTrack(
+            withMediaType: .video,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+          ) else {
+        throw NSError(
+            domain: "LUTProcessor",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Failed to add video track"]
+        )
     }
 
     let duration = try await asset.load(.duration)
-    try compositionVideoTrack.insertTimeRange(CMTimeRangeMake(start: .zero, duration: duration), of: videoTrack, at: .zero)
+    try compositionVideoTrack.insertTimeRange(
+        CMTimeRangeMake(start: .zero, duration: duration),
+        of: videoTrack,
+        at: .zero
+    )
 
     return composition
 }
