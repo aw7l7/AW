@@ -28,7 +28,7 @@ struct RTLButtonModifier: ViewModifier {
 extension HorizontalAlignment {
     enum AWHorizontalAlignment: AlignmentID {
         static func defaultValue(in context: ViewDimensions) -> CGFloat {
-            context.leading
+            context[.leading]
         }
     }
 }
@@ -37,7 +37,8 @@ extension HorizontalAlignment {
 extension VerticalAlignment {
     enum AWVerticalAlignment: AlignmentID {
         static func defaultValue(in context: ViewDimensions) -> CGFloat {
-            context.top
+            context[.top]
         }
     }
+}    }
 }
