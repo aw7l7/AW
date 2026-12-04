@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 
-// Arabic localization strings for the AW app
 enum AWStrings: String {
     case appName = "AW"
     case selectImage = "اختر صورة"
@@ -29,7 +28,6 @@ enum AWStrings: String {
     case originalFilter = "فلتر أصلي"
     case cancel = "إلغاء"
 }
-
 // RTL support enum
 enum ReadingDirection: Sendable {
     case leftToRight
