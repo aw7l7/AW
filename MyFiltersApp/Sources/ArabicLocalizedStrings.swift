@@ -26,45 +26,19 @@ enum AWStrings: String {
     case a100 = "A100"
     case a110 = "A110"
     case a200 = "A200"
-case originalFilter = "فلتر أصلي"
+    case originalFilter = "فلتر أصلي"
     case cancel = "إلغاء"
 }
 
-// Extracted for direct string usage
-let selectImage = AWStrings.selectImage.rawValue
-let selectVideo = AWStrings.selectVideo.rawValue
-let camera = AWStrings.camera.rawValue
-let photoLibrary = AWStrings.photoLibrary.rawValue
-let undo = AWStrings.undo.rawValue
-let settings = AWStrings.settings.rawValue
-let save = AWStrings.save.rawValue
-let share = AWStrings.share.rawValue
-let filterIntensity = AWStrings.filterIntensity.rawValue
-let original = AWStrings.original.rawValue
-let filtered = AWStrings.filtered.rawValue
-let comparison = AWStrings.comparison.rawValue
-let beforeAfter = AWStrings.beforeAfter.rawValue
-let sideBySide = AWStrings.sideBySide.rawValue
-let savedSuccessfully = AWStrings.savedSuccessfully.rawValue
-let errorSaving = AWStrings.errorSaving.rawValue
-let chooseComparisonMode = AWStrings.chooseComparisonMode.rawValue
-let cinematic = AWStrings.cinematic.rawValue
-let darkroom = AWStrings.darkroom.rawValue
-let a100 = AWStrings.a100.rawValue
-let a110 = AWStrings.a110.rawValue
-let a200 = AWStrings.a200.rawValue
-let originalFilter = AWStrings.originalFilter.rawValue
-let cancel = AWStrings.cancel.rawValue
-
 // RTL support enum
-enum ReadingDirection {
+enum ReadingDirection: Sendable {
     case leftToRight
     case rightToLeft
 }
 
 // View modifier for RTL support
 struct RTLEnvironmentKey: EnvironmentKey {
-    static var defaultValue: ReadingDirection = .leftToRight
+    static let defaultValue: ReadingDirection = .leftToRight
 }
 
 extension EnvironmentValues {
@@ -88,6 +62,6 @@ struct RTLAlignment {
     }
 
     func measure(in dimensions: ViewDimensions, for axis: Axis) -> CGFloat {
-        return 0
+        0
     }
 }
