@@ -1,0 +1,64 @@
+name: Build AW IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Xcode
+        uses: actions/setup-xcode@v3
+        with:
+          xcode-version: latest
+
+      - name: Install xcodegen
+        run: gem install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen
+
+      - name: Build Xcode project
+        xcodebuild \
+          -workspace AW.xcworkspace \
+          -scheme AW \
+          -configuration Release \
+          -quiet \
+          CODE_SIGNING_ALLOWED=NO \
+          CODE_SIGNING_REQUIRED=NO
+
+      - name: Export IPA
+        run: |
+          xcodebuild -exportArchive \
+            -workspace AW.xcworkspace \
+            -scheme AW \
+            -configuration Release \
+            -exportPath ./AW.ipa \
+            -exportOptionsPlist export-options.plist
+
+      - name: Upload IPA as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AW-ipa
+          path: AW.ipa
+          retention-days: 30
+
+      - name: Export options plist
+        run: |
+          cat > export-options.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>app-store</string>
+          </dict>
+          </plist>
+          EOF

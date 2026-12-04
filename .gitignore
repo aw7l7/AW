@@ -1,0 +1,25 @@
+# Xcode
+#.gitignore
+*.pbxproj
+!project.xcodeproj/
+!*.xcodeproj/project.xcworkspace
+DerivedData/
+*.xcworkspace/
+
+# User settings
+*.mode1
+*.mode2
+*.userstate
+*.perspectivev3
+
+# Build products
+build/
+*.app
+*.ipa
+
+# Artifacts
+MyFiltersApp.ipa
+
+# Misc
+.xcuserdat/
+project.xcworkspace/xcshareddata/

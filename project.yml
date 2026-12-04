@@ -1,0 +1,46 @@
+project: MyFiltersApp
+name: AW
+options:
+  bundleIdPrefix: "com.myfiltersapp"
+  deploymentTarget: "15.0"
+  useAutolayout: true
+  useXCAssets: true
+schemes:
+  - AW
+targets:
+  - name: AW
+    type: application
+    platforms:
+      - ios
+    dependencies: []
+    sources: Sources/**/*
+    resources: Assets.xcassets/**/*
+    info:
+      CFBundleName: "AW"
+      CFBundleDisplayName: "AW"
+      CFBundleIdentifier: "com.myfiltersapp.aw"
+      CFBundleVersion: "1.0"
+      CFBundleShortVersionString: "1.0"
+      UISupportedVersions: ["13.0", "14.0", "15.0", "16.0"]
+      UIMainStoryboardFile: ""
+      LSRequiresIPhoneCat: true
+    buildConfiguration:
+      - name: Debug
+        xcconfig: xcconfigs/Debug.xcconfig
+      - name: Release
+        xcconfig: xcconfigs/Release.xcconfig
+    settings:
+      default:
+        SWIFT_VERSION: "5.7"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        INFOPLIST_FILE: AW/Info.plist
+  - name: AWTests
+    type: unit-test
+    platforms:
+      - ios
+    dependencies: []
+    sources: Tests/**/*
+    settings:
+      default:
+        SWIFT_VERSION: "5.7"
+EOF
