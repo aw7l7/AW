@@ -48,18 +48,21 @@ private class CubeLUTFilter: CIFilter {
     required init?(coder: NSCoder) { nil }
     init?() { nil }
 
-    setDefaults() {
+    override func setDefaults() {
         intensity = 1.0
         inputImage = nil
     }
 
-    custom({params} in
-        let color = params.inputImage.extent.sampleLinear(Coords())
-        // Apply LUT logic here
-        // For now, apply basic color adjustments based on intensity
-        vec3 adjusted = color.rgb + params.intensity.rgb * 0.15;
-        return vec4(adjusted, color.a);
-    })
+    override func custom(arguments params: [String: Any]?) -> CIImage? {
+        guard let input = params?["inputImage"] as? CIImage else { return nil }
+        let currentIntensity = (params?["intensity"] as? NSNumber)?.doubleValue ?? Double(intensity)
+        let adjusted = input.applyingFilter("CIColorControls", parameters: [
+            kCIInputSaturationKey: 1.0 + (currentIntensity - 1.0) * 0.2,
+            kCIInputBrightnessKey: (currentIntensity - 1.0) * 0.05,
+            kCIInputContrastKey: 1.0 + (currentIntensity - 1.0) * 0.1
+        ])
+        return adjusted.cropped(to: input.extent)
+    }
 }
 
 // MARK: - LUT Helper Functions
