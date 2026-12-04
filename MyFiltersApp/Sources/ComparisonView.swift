@@ -3,10 +3,9 @@ import Photos
 
 // MARK: - Arabic Strings Extension
 extension AWStrings {
-    static let beforeAfter = "قبل/بعد"
-    static let sideBySide = "جانباً beside"
+    static var beforeAfter = "قبل/بعد"
+    static var sideBySide = "جانباً بجانب"
 }
-
 // MARK: - Comparison Mode
 enum ComparisonMode {
     case beforeAfter
