@@ -1,6 +1,8 @@
 import SwiftUI
 import Photos
 import AVFoundation
+import CoreImage
+import CoreImage.CIFilterBuiltins
 
 // MARK: - Arabic Strings
 enum AWStrings: String {
@@ -33,51 +35,10 @@ enum AWStrings: String {
     var arabic: String { rawValue }
 }
 
-// MARK: - Filter Models
-enum FilterCategory: String, CaseIterable, Identifiable {
-    case original = "أصلي"
-    case darkroom = "دارك روم"
-    case cinematic = "سينمائي"
-
-    var id: String { rawValue }
-
-    var arabic: String {
-        switch self {
-        case .original: return "أصلي"
-        case .darkroom: return "دارك روم"
-        case .cinematic: return "سينمائي"
-        }
-    }
-}
-
-enum BuiltInFilter: String, CaseIterable, Identifiable {
-    case a100 = "A100"
-    case a110 = "A110"
-    case a200 = "A200"
-
-    var id: String { rawValue }
-
-    var arabic: String {
-        switch self {
-        case .a100: return "A100"
-        case .a110: return "A110"
-        case .a200: return "A200"
-        }
-    }
-
-    var ciFilterName: String {
-        switch self {
-        case .a100: return "CIColorControls"
-        case .a110: return "CIColorControls"
-        case .a200: return "CIColorControls"
-        }
-    }
-}
-
 // MARK: - Main Content View
 struct ContentView: View {
     @Environment(\.readingDirection) var readingDirection
-    @EnvironmentObject var filterManager: FilterManager
+    @StateObject private var filterManager = FilterManager()
 
     @State private var selectedImage: UIImage?
     @State private var selectedVideo: URL?
@@ -92,18 +53,18 @@ struct ContentView: View {
 
     var body: some View {
         NavigationView {
-            ZStack(readingDirection: readingDirection) {
+            ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(readingDirection: readingDirection, spacing: 0) {
+                VStack(spacing: 0) {
                     // MARK: - Top Toolbar
                     topToolbar
                         .padding(.horizontal)
-                        .padding(.top, UIApplication.shared.windows.first?.safeAreaInsets.top ?? 0)
+                        .padding(.top, 8)
 
                     // MARK: - Image/Video Preview
                     PreviewView(selectedImage: $selectedImage, selectedVideo: $selectedVideo)
-                        .frame(maxHeight: UIApplication.shared.windows.first?.bounds.size.height / 1.5 ?? 300)
+                        .frame(maxHeight: 420)
                         .padding()
 
                     // MARK: - Bottom Filter Category Bar
@@ -113,12 +74,12 @@ struct ContentView: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .navigationBar)
-                .confirmationDialog("المقارنة", isPresented: $showComparison) {
-                    Button("قبل/بعد") { comparisonMode = .beforeAfter }
-                    Button("جانباً بجانب") { comparisonMode = .sideBySide }
-                    Button("إلغاء") { }
+                .confirmationDialog(AWStrings.comparison.arabic, isPresented: $showComparison) {
+                    Button(AWStrings.beforeAfter.arabic) { comparisonMode = .beforeAfter }
+                    Button(AWStrings.sideBySide.arabic) { comparisonMode = .sideBySide }
+                    Button(AWStrings.cancel.arabic, role: .cancel) { }
                 } message: {
-                    Text("اختر نمط المقارنة")
+                    Text(AWStrings.chooseComparisonMode.arabic)
                 }
                 .sheet(isPresented: $isShowingPhotoPicker) {
                     PhotoPicker(selectedImage: $selectedImage, originalImage: $filterManager.originalImage)
@@ -131,15 +92,16 @@ struct ContentView: View {
                 }
                 .sheet(isPresented: $showSettings) {
                     SettingsView()
+                        .environmentObject(filterManager)
                         .environment(\.layoutDirection, readingDirection == .rightToLeft ? .rightToLeft : .leftToRight)
                 }
-                .alert("تم الحفظ", isPresented: $showSaveAlert) {
+                .alert(AWStrings.save.arabic, isPresented: $showSaveAlert) {
                     Button("موافق", role: .cancel) { }
                 } message: {
                     if saveSuccess {
-                        Text("Saved successfully")
+                        Text(AWStrings.savedSuccessfully.arabic)
                     } else {
-                        Text(errorSaving)
+                        Text(AWStrings.errorSaving.arabic)
                     }
                 }
             }
@@ -157,12 +119,12 @@ struct ContentView: View {
                 }
             }
         }
-        .environmentObject(FilterManager())
+        .environment(\.layoutDirection, readingDirection == .rightToLeft ? .rightToLeft : .leftToRight)
     }
 
     // MARK: - Top Toolbar
     private var topToolbar: some View {
-        HStack(readingDirection: readingDirection, spacing: 12) {
+        HStack(spacing: 12) {
             Button(AWStrings.undo.arabic) {
                 filterManager.undo()
             }
@@ -199,7 +161,7 @@ struct ContentView: View {
 
     // MARK: - Filter Category Bar
     private var filterCategoryBar: some View {
-        HStack(readingDirection: readingDirection, spacing: 4) {
+        HStack(spacing: 4) {
             ForEach(FilterCategory.allCases) { category in
                 FilterCategoryButton(category: category, isSelected: filterManager.currentCategory == category) {
                     withAnimation { filterManager.currentCategory = category }
@@ -212,22 +174,24 @@ struct ContentView: View {
 
     // MARK: - Save Function
     private func saveFilteredImage() {
-        guard let image = filterManager.filteredImage else { return }
+        guard let image = filterManager.filteredImage ?? selectedImage else { return }
 
         PHPhotoLibrary.requestAuthorization { status in
-            if status == .authorized {
+            if status == .authorized || status == .limited {
                 PHPhotoLibrary.shared().performChanges {
-                    let creationRequest = PHAssetChangeRequest.creationAsset(for: image)
-                    creationRequest?.originalAssetIdentifier = filterManager.originalImage?.identifier
+                    PHAssetChangeRequest.creationRequestForAsset(from: image)
                 } completionHandler: { success, error in
                     if let error = error {
                         print("Error saving: \(error.localizedDescription)")
                         saveSuccess = false
                     } else {
-                        saveSuccess = true
+                        saveSuccess = success
                     }
                     showSaveAlert = true
                 }
+            } else {
+                saveSuccess = false
+                showSaveAlert = true
             }
         }
     }
@@ -240,61 +204,51 @@ class FilterManager: ObservableObject {
     @Published var filteredImage: UIImage?
     @Published var appliedFilters: [BuiltInFilter] = []
     @Published var currentCategory: FilterCategory = .original
-    @Published var originalImage: UIImage?
+    @Published var filterIntensity: Double = 0.7
     @Published var originalVideoURL: URL?
     @Published var filteredVideoURL: URL?
 
-    var identifier: String?
+    private let context = CIContext()
 
     func applyFilter(_ filter: BuiltInFilter) {
-        guard let ciImage = CIImage(image: originalImage ?? UIImage()) else { return }
+        guard let sourceImage = originalImage,
+              let ciImage = CIImage(image: sourceImage) else { return }
 
-        let intensity: Double = 0.7
+        let amount = Float(filterIntensity)
+        let colorFilter = CIFilter.colorControls()
+        colorFilter.inputImage = ciImage
+
+        var resultCIImage: CIImage?
 
         switch filter {
         case .a100:
-            // A100 filter - warm tones with moderate contrast
-            let filter = CIFilter.colorControls()
-            filter.inputImage = ciImage
-            filter.brightness = 0.05
-            filter.contrast = 1.2
-            filter.saturation = 1.1
-
-            if let output = filter.outputImage {
-                filteredImage = UIImage(ciImage: output)
-                appliedFilters = [.a100]
-            }
+            colorFilter.brightness = 0.05 * amount
+            colorFilter.contrast = 1.0 + (0.2 * amount)
+            colorFilter.saturation = 1.0 + (0.1 * amount)
+            resultCIImage = colorFilter.outputImage
 
         case .a110:
-            // A110 filter - cool tones with vibrant saturation
-            let filter = CIFilter.colorControls()
-            filter.inputImage = ciImage
-            filter.brightness = -0.05
-            filter.contrast = 1.15
-            filter.saturation = 1.3
-
-            if let output = filter.outputImage {
-                filteredImage = UIImage(ciImage: output)
-                appliedFilters = [.a110]
-            }
+            colorFilter.brightness = -0.05 * amount
+            colorFilter.contrast = 1.0 + (0.15 * amount)
+            colorFilter.saturation = 1.0 + (0.3 * amount)
+            resultCIImage = colorFilter.outputImage
 
         case .a200:
-            // A200 filter - cinematic teal-orange tint
-            let filter = CIFilter.colorControls()
-            filter.inputImage = ciImage
-            filter.brightness = -0.1
-            filter.contrast = 1.3
-            filter.saturation = 0.9
+            colorFilter.brightness = -0.1 * amount
+            colorFilter.contrast = 1.0 + (0.3 * amount)
+            colorFilter.saturation = 1.0 - (0.1 * amount)
 
-            // Add a tint filter for cinematic look
             let tintFilter = CIFilter.colorMonochrome()
-            tintFilter.inputImage = output ?? ciImage
-            tintFilter.color = CIColor(red: 0, green: 0, blue: 0.5)
+            tintFilter.inputImage = colorFilter.outputImage ?? ciImage
+            tintFilter.color = CIColor(red: 0.0, green: 0.2, blue: 0.5)
+            tintFilter.intensity = amount
+            resultCIImage = tintFilter.outputImage
+        }
 
-            if let output = filter.outputImage {
-                filteredImage = UIImage(ciImage: output)
-                appliedFilters = [.a200]
-            }
+        if let output = resultCIImage,
+           let cgImage = context.createCGImage(output, from: output.extent) {
+            filteredImage = UIImage(cgImage: cgImage, scale: sourceImage.scale, orientation: sourceImage.imageOrientation)
+            appliedFilters = [filter]
         }
     }
 
@@ -302,8 +256,12 @@ class FilterManager: ObservableObject {
         if appliedFilters.isEmpty {
             filteredImage = originalImage
         } else {
-            let lastFilter = appliedFilters.removeLast()
-            applyFilter(BuiltInFilter(rawValue: lastFilter.rawValue) ?? .a100)
+            appliedFilters.removeLast()
+            if let lastFilter = appliedFilters.last {
+                applyFilter(lastFilter)
+            } else {
+                filteredImage = originalImage
+            }
         }
     }
 }
@@ -314,8 +272,6 @@ struct FilterCategoryButton: View {
     let isSelected: Bool
     let action: () -> Void
 
-    @Environment(\.readingDirection) var readingDirection
-
     var body: some View {
         Button(action: action) {
             Text(category.arabic)
@@ -325,7 +281,6 @@ struct FilterCategoryButton: View {
                 .padding(.horizontal, 16)
                 .background(isSelected ? Color.blue : Color.gray.opacity(0.2))
                 .cornerRadius(20)
-                .readingDirection(readingDirection)
         }
         .buttonStyle(.plain)
     }
@@ -341,7 +296,6 @@ enum ComparisonMode {
 struct PreviewView: View {
     @Binding var selectedImage: UIImage?
     @Binding var selectedVideo: URL?
-    @Environment(\.readingDirection) var readingDirection
 
     var body: some View {
         ZStack {
@@ -349,7 +303,6 @@ struct PreviewView: View {
                 Image(uiImage: selectedImage)
                     .resizable()
                     .scaledToFit()
-                    .readingDirection(readingDirection)
                     .cornerRadius(12)
             } else if let selectedVideo = selectedVideo {
                 VideoPreview(url: selectedVideo)
@@ -374,10 +327,8 @@ struct PreviewView: View {
 // MARK: - Video Preview
 struct VideoPreview: View {
     let url: URL
-    @Environment(\.readingDirection) var readingDirection
 
     var body: some View {
-        // Placeholder for video preview
         VStack {
             Image(systemName: "video")
                 .font(.system(size: 60))
@@ -427,8 +378,8 @@ struct PhotoPicker: UIViewControllerRepresentable {
                 guard let image = object as? UIImage else { return }
 
                 DispatchQueue.main.async {
-                    self?.selectedImage = image
-                    self?.originalImage = image
+                    self?.parent.selectedImage = image
+                    self?.parent.originalImage = image
                 }
             }
         }
@@ -480,20 +431,18 @@ struct CameraView: UIViewControllerRepresentable {
 struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var filterManager: FilterManager
-    @Environment(\.readingDirection) var readingDirection
 
     var body: some View {
         NavigationView {
-            VStack(readingDirection: readingDirection, spacing: 20) {
-                Text("الإعدادات")
+            VStack(spacing: 20) {
+                Text(AWStrings.settings.arabic)
                     .font(.title)
                     .foregroundColor(.white)
-                    .readingDirection(readingDirection)
                     .padding()
 
                 // Filter intensity slider
-                VStack(readingDirection: readingDirection, spacing: 8) {
-                    HStack(readingDirection: readingDirection, spacing: 8) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
                         Text("0%")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -503,7 +452,6 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
-                    .readingDirection(readingDirection)
 
                     Text("\(Int(filterManager.filterIntensity * 100))%")
                         .font(.headline)
@@ -511,19 +459,18 @@ struct SettingsView: View {
                 }
 
                 // Preset filters section
-                VStack(readingDirection: readingDirection, spacing: 12) {
+                VStack(spacing: 12) {
                     Text("الفلاتر المحفوظة")
                         .font(.headline)
                         .foregroundColor(.white)
-                        .readingDirection(readingDirection)
 
-                    HStack(readingDirection: readingDirection, spacing: 8) {
+                    HStack(spacing: 8) {
                         ForEach(BuiltInFilter.allCases) { filter in
                             Button(action: {
                                 filterManager.applyFilter(filter)
                             }) {
-                                HStack(readingDirection: readingDirection, spacing: 8) {
-                                    Image(systemName: "\(filter.rawValue).circle")
+                                HStack(spacing: 8) {
+                                    Image(systemName: "\(filter.rawValue.lowercased()).circle")
                                         .foregroundColor(.white)
                                     Text(filter.arabic)
                                         .font(.subheadline)
@@ -540,12 +487,11 @@ struct SettingsView: View {
                 Spacer()
 
                 // Bottom signature
-                HStack(readingDirection: readingDirection) {
+                HStack {
                     Spacer()
                     Text("صُنع بحُب احمد السهلي")
                         .font(.footnote)
                         .foregroundColor(.gray)
-                        .readingDirection(.rightToLeft)
                 }
                 .padding()
             }
