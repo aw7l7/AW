@@ -139,7 +139,7 @@ struct ComparisonView: View {
 // MARK: - Filter Intensity View
 struct FilterIntensityView: View {
     @Binding var intensity: Double
-    @ReadingDirection var readingDirection: ReadingDirection
+@Environment(\.readingDirection) var readingDirection
 
     var body: some View {
         VStack(readingDirection: readingDirection, spacing: 8) {
