@@ -17,12 +17,6 @@ extension View {
     }
 }
 
-struct RTLButtonModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .readingDirection(.rightToLeft)
-    }
-}
 
 // MARK: - HStack RTL Support
 extension HorizontalAlignment {
