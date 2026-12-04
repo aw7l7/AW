@@ -4,37 +4,6 @@ import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
-// MARK: - Arabic Strings
-enum AWStrings: String {
-    case appName = "AW"
-    case selectImage = "اختر صورة"
-    case selectVideo = "اختر فيديو"
-    case camera = "كاميرا"
-    case photoLibrary = "مكتبة الصور"
-    case undo = "تراجع"
-    case settings = "إعدادات"
-    case save = "حفظ"
-    case share = "مشاركة"
-    case filterIntensity = "قوة الفلتر"
-    case original = "أصلي"
-    case filtered = "معالج"
-    case comparison = "المقارنة"
-    case beforeAfter = "قبل/بعد"
-    case sideBySide = "جانباً بجانب"
-    case savedSuccessfully = "تم الحفظ بنجاح"
-    case errorSaving = "حدث خطأ أثناء الحفظ"
-    case chooseComparisonMode = "اختر نمط المقارنة"
-    case cinematic = "سينمائي"
-    case darkroom = "دارك روم"
-    case a100 = "A100"
-    case a110 = "A110"
-    case a200 = "A200"
-    case originalFilter = "أصلي"
-    case cancel = "إلغاء"
-
-    var arabic: String { rawValue }
-}
-
 // MARK: - Main Content View
 struct ContentView: View {
     @Environment(\.readingDirection) var readingDirection
