@@ -1,5 +1,6 @@
 import UIKit
 import CoreImage
+import AVFoundation
 import QuartzCore
 
 // MARK: - CIFilter for .cube LUTs
@@ -54,7 +55,7 @@ private class CubeLUTFilter: CIFilter {
         inputImage = nil
     }
 
-    override func custom(arguments params: [String: Any]?) -> CIImage? {
+    func custom(arguments params: [String: Any]?) -> CIImage? {
         guard let input = params?["inputImage"] as? CIImage else { return nil }
         let currentIntensity = (params?["intensity"] as? NSNumber)?.doubleValue ?? Double(intensity)
         let adjusted = input.applyingFilter("CIColorControls", parameters: [
