@@ -10,7 +10,7 @@ targets:
   AW:
     type: application
     platforms:
-      - ios
+      - iOS
     dependencies: []
     sources: Sources/**/*
     resources: Assets.xcassets/**/*
@@ -36,7 +36,7 @@ targets:
   AWTests:
     type: unit-test
     platforms:
-      - ios
+      - iOS
     dependencies: []
     sources: Tests/**/*
     settings:
