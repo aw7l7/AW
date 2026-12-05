@@ -45,9 +45,10 @@ struct ComparisonView: View {
         .environment(\.layoutDirection, layoutDirection)
         .navigationTitle("المقارنة")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.cancellationAction, for: .navigationBar) {
-            Button("إغلاق") { dismiss() }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("إغلاق") { dismiss() }
+            }
         }
     }
 
