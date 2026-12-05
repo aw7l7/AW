@@ -52,7 +52,7 @@ struct ContentView: View {
                         .padding(.vertical, 8)
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarHidden(true)
                 .confirmationDialog(AWStrings.comparison.rawValue, isPresented: $showComparison) {
                     Button(AWStrings.beforeAfter.rawValue) { comparisonMode = .beforeAfter }
                     Button(AWStrings.sideBySide.rawValue) { comparisonMode = .sideBySide }
@@ -80,14 +80,14 @@ struct ContentView: View {
                     Text(saveAlertMessage)
                 }
             }
-            .onChange(of: selectedImage) { _, newImage in
+            .onChange(of: selectedImage) { newImage in
                 if let image = newImage {
                     filterManager.originalImage = image
                     filterManager.filteredImage = image
                     filterManager.appliedFilters = []
                 }
             }
-            .onChange(of: selectedVideo) { _, newURL in
+            .onChange(of: selectedVideo) { newURL in
                 if let url = newURL {
                     filterManager.originalVideoURL = url
                     filterManager.filteredVideoURL = url
@@ -526,7 +526,7 @@ struct SettingsView: View {
             }
             .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarHidden(true)
         }
     }
 }
