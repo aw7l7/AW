@@ -215,4 +215,192 @@ class FilterManager: ObservableObject {
 
             let tintFilter = CIFilter.colorMonochrome()
             tintFilter.inputImage = colorFilter.outputImage ?? ciImage
-            tintFilter.
+            tintFilter.color = CIColor(red: 0.0, green: 0.2, blue: 0.5)
+            tintFilter.intensity = amount
+            resultCIImage = tintFilter.outputImage
+        }
+
+        if let output = resultCIImage,
+           let cgImage = context.createCGImage(output, from: output.extent) {
+            filteredImage = UIImage(cgImage: cgImage, scale: sourceImage.scale, orientation: sourceImage.imageOrientation)
+            appliedFilters = [filter]
+        }
+    }
+
+    func undo() {
+        if appliedFilters.isEmpty {
+            filteredImage = originalImage
+        } else {
+            appliedFilters.removeLast()
+            if let lastFilter = appliedFilters.last {
+                applyFilter(lastFilter)
+            } else {
+                filteredImage = originalImage
+            }
+        }
+    }
+}
+
+// MARK: - Filter Category Button
+struct FilterCategoryButton: View {
+    let category: FilterCategory
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(category.arabic)
+                .font(.subheadline)
+                .foregroundColor(isSelected ? .white : .primary)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
+                .background(isSelected ? Color.blue : Color.gray.opacity(0.2))
+                .cornerRadius(20)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Preview View
+struct PreviewView: View {
+    @Binding var selectedImage: UIImage?
+    @Binding var selectedVideo: URL?
+
+    var body: some View {
+        ZStack {
+            if let selectedImage = selectedImage {
+                Image(uiImage: selectedImage)
+                    .resizable()
+                    .scaledToFit()
+                    .cornerRadius(12)
+            } else if let selectedVideo = selectedVideo {
+                VideoPreview(url: selectedVideo)
+                    .cornerRadius(12)
+            } else {
+                VStack(spacing: 16) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 60))
+                        .foregroundColor(.gray)
+                    Text("Select an image or video")
+                        .foregroundColor(.gray)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.gray.opacity(0.3))
+        .cornerRadius(12)
+    }
+}
+
+// MARK: - Video Preview
+struct VideoPreview: View {
+    let url: URL
+
+    var body: some View {
+        VStack {
+            Image(systemName: "video")
+                .font(.system(size: 60))
+                .foregroundColor(.gray)
+            Text("Video preview")
+                .foregroundColor(.gray)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Photo Picker
+struct PhotoPicker: UIViewControllerRepresentable {
+    @Binding var selectedImage: UIImage?
+    @Binding var originalImage: UIImage?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        config.preferredAssetRepresentationMode = .current
+
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: PhotoPicker
+
+        init(_ parent: PhotoPicker) {
+            self.parent = parent
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+
+            guard let result = results.first else { return }
+
+            result.itemProvider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
+                guard let image = object as? UIImage else { return }
+
+                DispatchQueue.main.async {
+                    self?.parent.selectedImage = image
+                    self?.parent.originalImage = image
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Video Picker
+struct VideoPicker: UIViewControllerRepresentable {
+    @Binding var selectedVideo: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .videos
+        config.selectionLimit = 1
+
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let parent: VideoPicker
+
+        init(_ parent: VideoPicker) {
+            self.parent = parent
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.dismiss()
+            guard let provider = results.first?.itemProvider else { return }
+
+            let movieType = UTType.movie.identifier
+            if provider.hasItemConformingToTypeIdentifier(movieType) {
+                provider.loadFileRepresentation(forTypeIdentifier: movieType) { url, _ in
+                    guard let url = url else { return }
+                    let tempURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(UUID().uuidString)
+                        .appendingPathExtension(url.pathExtension.isEmpty ? "mov" : url.pathExtension)
+                    do {
+                        if FileManager.default.fileExists(atPath: tempURL.path) {
+                            try FileManager.default.removeItem(at: tempURL)
+                        }
+                        try FileManager.default.copyItem(at: url, to: tempURL)
+                        DispatchQueue.main.async {
+                            self.parent.selectedVideo = tempURL
+                        }
+                    } catch {
+                        print
