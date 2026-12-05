@@ -166,4 +166,81 @@ enum FilmFilterEngine {
         if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
             let hs = CIFilter.highlightShadowAdjust()
             hs.inputImage = current
-            hs.highlightAmount = Float(max(0.0, min(1.5, 1.
+            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.whites * 0.65)))
+            hs.shadowAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.blacks * 0.75)))
+            current = hs.outputImage ?? current
+        }
+
+        if abs(adjustments.sharpness) > 0.001 {
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = current
+            sharp.sharpness = Float(max(0.0, min(2.0, (adjustments.sharpness + 1.0) * 0.9)))
+            current = sharp.outputImage ?? current
+        }
+
+        return current
+    }
+
+    private static func applyRegionalAdjustment(to image: CIImage, regional: RegionalAdjustment, extent: CGRect) -> CIImage {
+        var regionStyled = image
+
+        if abs(regional.temperature) > 0.001 {
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = regionStyled
+            let kelvin = 6500.0 + (regional.temperature * 3400.0)
+            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
+            temp.targetNeutral = CIVector(x: 6500, y: 0)
+            regionStyled = temp.outputImage ?? regionStyled
+        }
+
+        if abs(regional.brightness) > 0.001 || abs(regional.contrast) > 0.001 || abs(regional.saturation) > 0.001 {
+            let color = CIFilter.colorControls()
+            color.inputImage = regionStyled
+            color.brightness = Float(max(-0.5, min(0.5, regional.brightness)))
+            color.contrast = Float(max(0.4, min(1.8, 1.0 + regional.contrast)))
+            color.saturation = Float(max(0.0, min(2.2, 1.0 + regional.saturation)))
+            regionStyled = color.outputImage ?? regionStyled
+        }
+
+        if abs(regional.sharpness) > 0.001 {
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = regionStyled
+            sharp.sharpness = Float(max(0.0, min(2.0, (regional.sharpness + 1.0) * 0.9)))
+            regionStyled = sharp.outputImage ?? regionStyled
+        }
+
+        let mask = makeHorizontalBandMask(regional: regional, extent: extent)
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = regionStyled
+        blend.backgroundImage = image
+        blend.maskImage = mask
+        return blend.outputImage ?? image
+    }
+
+    private static func makeHorizontalBandMask(regional: RegionalAdjustment, extent: CGRect) -> CIImage {
+        let height = max(extent.height, 1.0)
+        let centerY = extent.minY + (1.0 - max(0.0, min(1.0, regional.positionY))) * height
+        let halfSpan = max(0.02, regional.span * 0.5) * height
+        let feather = max(1.0, regional.softness * height)
+
+        let gradient = CIFilter.linearGradient()
+        gradient.point0 = CGPoint(x: extent.midX, y: centerY - halfSpan - feather)
+        gradient.color0 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
+        gradient.point1 = CGPoint(x: extent.midX, y: centerY - halfSpan)
+        gradient.color1 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+
+        let topGradient = CIFilter.linearGradient()
+        topGradient.point0 = CGPoint(x: extent.midX, y: centerY + halfSpan)
+        topGradient.color0 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        topGradient.point1 = CGPoint(x: extent.midX, y: centerY + halfSpan + feather)
+        topGradient.color1 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
+
+        let bottomMask = (gradient.outputImage ?? CIImage(color: .white)).cropped(to: extent)
+        let topMask = (topGradient.outputImage ?? CIImage(color: .white)).cropped(to: extent)
+
+        let multiply = CIFilter.multiplyCompositing()
+        multiply.inputImage = bottomMask
+        multiply.backgroundImage = topMask
+        return (multiply.outputImage ?? bottomMask).cropped(to: extent)
+    }
+}
