@@ -8,533 +8,460 @@ import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
 import Combine
 
-// MARK: - Adjustments & Regional Mask Models
-struct ImageAdjustments: Equatable {
-    var sharpness: Double = 0.0
-    var whites: Double = 0.0
-    var blacks: Double = 0.0
-    var saturation: Double = 0.0
-    var vibrance: Double = 0.0
-    var temperature: Double = 0.0
-
-    var hasChanges: Bool {
-        abs(sharpness) > 0.001 ||
-        abs(whites) > 0.001 ||
-        abs(blacks) > 0.001 ||
-        abs(saturation) > 0.001 ||
-        abs(vibrance) > 0.001 ||
-        abs(temperature) > 0.001
-    }
-}
-
-struct RegionalAdjustment: Equatable {
-    var isEnabled: Bool = false
-    var showGuide: Bool = true
-    var positionY: Double = 0.35
-    var span: Double = 0.32
-    var softness: Double = 0.18
-
-    var brightness: Double = 0.0
-    var contrast: Double = 0.0
-    var sharpness: Double = 0.0
-    var saturation: Double = 0.0
-    var temperature: Double = 0.0
-
-    var hasChanges: Bool {
-        isEnabled && (
-            abs(brightness) > 0.001 ||
-            abs(contrast) > 0.001 ||
-            abs(sharpness) > 0.001 ||
-            abs(saturation) > 0.001 ||
-            abs(temperature) > 0.001
-        )
-    }
-}
-
 // MARK: - Filter Manager
 @MainActor
 final class FilterManager: ObservableObject {
-    @Published var selectedFilter: BuiltInFilter? = .a100
-    @Published var intensity: Double = 0.85
-    @Published var adjustments = ImageAdjustments()
-    @Published var regional = RegionalAdjustment()
-    @Published var showBeforeAfter: Bool = false
+    @Published var selectedPresetId: String = "original"
+    @Published var intensity: Double = 0.75
+    @Published var adjustments = AWAdjustmentsState()
 
-    func resetAll() {
-        selectedFilter = nil
-        intensity = 0.85
-        adjustments = ImageAdjustments()
-        regional = RegionalAdjustment()
-        showBeforeAfter = false
+    func reset() {
+        selectedPresetId = "original"
+        intensity = 0.75
+        adjustments = AWAdjustmentsState()
     }
 }
 
-// MARK: - Film Filter Engine (Fast Preview + Full Export)
-enum FilmFilterEngine {
-    static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-
-    static func apply(
-        to source: CIImage,
-        filter: BuiltInFilter?,
-        intensity: Double,
-        adjustments: ImageAdjustments = ImageAdjustments(),
-        regional: RegionalAdjustment = RegionalAdjustment()
-    ) -> CIImage {
-        let clampedIntensity = max(0.0, min(1.0, intensity))
-        let extent = source.extent
-        var current = source.clampedToExtent()
-
-        if let filter = filter, clampedIntensity > 0.001 {
-            let styled: CIImage
-            switch filter {
-            case .a100:
-                styled = applyWarmFilm(to: current)
-            case .a110:
-                styled = applyBalancedCinema(to: current)
-            case .a200:
-                styled = applyMoodyCool(to: current)
-            }
-
-            let dissolve = CIFilter.dissolveTransition()
-            dissolve.inputImage = current
-            dissolve.targetImage = styled
-            dissolve.time = Float(clampedIntensity)
-            current = dissolve.outputImage ?? styled
-        }
-
-        current = applyGlobalAdjustments(to: current, adjustments: adjustments)
-
-        if regional.hasChanges {
-            current = applyRegionalAdjustment(to: current, regional: regional, extent: extent)
-        }
-
-        return current.cropped(to: extent)
-    }
-
-    private static func applyWarmFilm(to image: CIImage) -> CIImage {
-        let temp = CIFilter.temperatureAndTint()
-        temp.inputImage = image
-        temp.neutral = CIVector(x: 7400, y: 0)
-        temp.targetNeutral = CIVector(x: 6500, y: 0)
-
-        let controls = CIFilter.colorControls()
-        controls.inputImage = temp.outputImage ?? image
-        controls.saturation = 1.08
-        controls.brightness = 0.02
-        controls.contrast = 1.05
-        return controls.outputImage ?? image
-    }
-
-    private static func applyBalancedCinema(to image: CIImage) -> CIImage {
-        let hs = CIFilter.highlightShadowAdjust()
-        hs.inputImage = image
-        hs.highlightAmount = 0.9
-        hs.shadowAmount = 1.12
-
-        let controls = CIFilter.colorControls()
-        controls.inputImage = hs.outputImage ?? image
-        controls.saturation = 1.03
-        controls.contrast = 1.08
-        return controls.outputImage ?? image
-    }
-
-    private static func applyMoodyCool(to image: CIImage) -> CIImage {
-        let temp = CIFilter.temperatureAndTint()
-        temp.inputImage = image
-        temp.neutral = CIVector(x: 5400, y: 0)
-        temp.targetNeutral = CIVector(x: 6500, y: 0)
-
-        let controls = CIFilter.colorControls()
-        controls.inputImage = temp.outputImage ?? image
-        controls.saturation = 0.92
-        controls.brightness = -0.02
-        controls.contrast = 1.1
-        return controls.outputImage ?? image
-    }
-
-    private static func applyGlobalAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
-        var current = image
-
-        if abs(adjustments.temperature) > 0.001 {
-            let temp = CIFilter.temperatureAndTint()
-            temp.inputImage = current
-            let kelvin = 6500.0 + (adjustments.temperature * 3200.0)
-            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
-            temp.targetNeutral = CIVector(x: 6500, y: 0)
-            current = temp.outputImage ?? current
-        }
-
-        if abs(adjustments.saturation) > 0.001 || abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
-            let color = CIFilter.colorControls()
-            color.inputImage = current
-            color.saturation = Float(max(0.0, min(2.2, 1.0 + adjustments.saturation * 1.1)))
-            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.08)
-            let contrastShift = 1.0 + (adjustments.whites * 0.18) - (adjustments.blacks * 0.18)
-            color.brightness = Float(max(-0.5, min(0.5, brightnessShift)))
-            color.contrast = Float(max(0.4, min(1.8, contrastShift)))
-            current = color.outputImage ?? current
-        }
-
-        if abs(adjustments.vibrance) > 0.001 {
-            let vib = CIFilter.vibrance()
-            vib.inputImage = current
-            vib.amount = Float(max(-1.5, min(1.5, adjustments.vibrance * 1.5)))
-            current = vib.outputImage ?? current
-        }
-
-        if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
-            let hs = CIFilter.highlightShadowAdjust()
-            hs.inputImage = current
-            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.whites * 0.65)))
-            hs.shadowAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.blacks * 0.75)))
-            current = hs.outputImage ?? current
-        }
-
-        if abs(adjustments.sharpness) > 0.001 {
-            let sharp = CIFilter.sharpenLuminance()
-            sharp.inputImage = current
-            sharp.sharpness = Float(max(0.0, min(2.0, (adjustments.sharpness + 1.0) * 0.9)))
-            current = sharp.outputImage ?? current
-        }
-
-        return current
-    }
-
-    private static func applyRegionalAdjustment(to image: CIImage, regional: RegionalAdjustment, extent: CGRect) -> CIImage {
-        var regionStyled = image
-
-        if abs(regional.temperature) > 0.001 {
-            let temp = CIFilter.temperatureAndTint()
-            temp.inputImage = regionStyled
-            let kelvin = 6500.0 + (regional.temperature * 3400.0)
-            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
-            temp.targetNeutral = CIVector(x: 6500, y: 0)
-            regionStyled = temp.outputImage ?? regionStyled
-        }
-
-        if abs(regional.brightness) > 0.001 || abs(regional.contrast) > 0.001 || abs(regional.saturation) > 0.001 {
-            let color = CIFilter.colorControls()
-            color.inputImage = regionStyled
-            color.brightness = Float(max(-0.5, min(0.5, regional.brightness)))
-            color.contrast = Float(max(0.4, min(1.8, 1.0 + regional.contrast)))
-            color.saturation = Float(max(0.0, min(2.2, 1.0 + regional.saturation)))
-            regionStyled = color.outputImage ?? regionStyled
-        }
-
-        if abs(regional.sharpness) > 0.001 {
-            let sharp = CIFilter.sharpenLuminance()
-            sharp.inputImage = regionStyled
-            sharp.sharpness = Float(max(0.0, min(2.0, (regional.sharpness + 1.0) * 0.9)))
-            regionStyled = sharp.outputImage ?? regionStyled
-        }
-
-        let mask = makeHorizontalBandMask(regional: regional, extent: extent)
-        let blend = CIFilter.blendWithMask()
-        blend.inputImage = regionStyled
-        blend.backgroundImage = image
-        blend.maskImage = mask
-        return blend.outputImage ?? image
-    }
-
-    private static func makeHorizontalBandMask(regional: RegionalAdjustment, extent: CGRect) -> CIImage {
-        let height = max(extent.height, 1.0)
-        let centerY = extent.minY + (1.0 - max(0.0, min(1.0, regional.positionY))) * height
-        let halfSpan = max(0.02, regional.span * 0.5) * height
-        let feather = max(1.0, regional.softness * height)
-
-        let gradient = CIFilter.linearGradient()
-        gradient.point0 = CGPoint(x: extent.midX, y: centerY - halfSpan - feather)
-        gradient.color0 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
-        gradient.point1 = CGPoint(x: extent.midX, y: centerY - halfSpan)
-        gradient.color1 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
-
-        let topGradient = CIFilter.linearGradient()
-        topGradient.point0 = CGPoint(x: extent.midX, y: centerY + halfSpan)
-        topGradient.color0 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
-        topGradient.point1 = CGPoint(x: extent.midX, y: centerY + halfSpan + feather)
-        topGradient.color1 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
-
-        let bottomMask = (gradient.outputImage ?? CIImage(color: .white)).cropped(to: extent)
-        let topMask = (topGradient.outputImage ?? CIImage(color: .white)).cropped(to: extent)
-
-        let multiply = CIFilter.multiplyCompositing()
-        multiply.inputImage = bottomMask
-        multiply.backgroundImage = topMask
-        return (multiply.outputImage ?? bottomMask).cropped(to: extent)
-    }
-}
-
-// MARK: - Main View
+// MARK: - Main ContentView (Arabic Classic UI + Smooth Sliders)
 struct ContentView: View {
     @EnvironmentObject private var filterManager: FilterManager
-    @State private var selectedItem: PhotosPickerItem?
+    @Environment(\.readingDirection) private var readingDirection
+
+    @State private var photoItem: PhotosPickerItem?
+    @State private var videoItem: PhotosPickerItem?
+
     @State private var originalImage: UIImage?
     @State private var previewImage: UIImage?
-    @State private var activeTab: EditorTab = .filters
-    @State private var isExporting = false
-    @State private var statusMessage: String?
+    @State private var videoURL: URL?
 
-    private enum EditorTab: String, CaseIterable {
-        case filters = "Filters"
-        case adjustments = "Adjust"
-        case regional = "Regional"
+    @State private var isComparingHold: Bool = false
+    @State private var showAdjustmentsSheet: Bool = false
+    @State private var showSettingsSheet: Bool = false
+    @State private var statusMessage: String?
+    @State private var renderTask: Task<Void, Never>?
+
+    private var layoutDirection: LayoutDirection {
+        readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                imagePreviewArea
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                topActionBar
+
+                previewArea
+
+                bottomFiltersBar
 
                 if let statusMessage {
                     Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.bold())
+                        .foregroundColor(.orange)
                         .lineLimit(2)
                 }
-
-                pickerBar
-
-                tabSelector
-
-                switch activeTab {
-                case .filters:
-                    filtersPanel
-                case .adjustments:
-                    adjustmentsPanel
-                case .regional:
-                    regionalPanel
-                }
             }
-            .padding()
-            .navigationTitle("AW Studio")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Reset") {
-                        filterManager.resetAll()
-                        renderPreview()
-                    }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .environment(\.layoutDirection, layoutDirection)
+        .sheet(isPresented: $showAdjustmentsSheet) {
+            adjustmentsDrawer
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            settingsDrawer
+                .presentationDetents([.medium])
+        }
+        .onChange(of: photoItem) { newItem in
+            guard let newItem else { return }
+            Task { await loadPhoto(from: newItem) }
+        }
+        .onChange(of: videoItem) { newItem in
+            guard let newItem else { return }
+            Task { await loadVideo(from: newItem) }
+        }
+        .onChange(of: filterManager.selectedPresetId) { _ in
+            schedulePreviewRender(fast: false)
+        }
+        .onChange(of: filterManager.intensity) { _ in
+            schedulePreviewRender(fast: true)
+        }
+        .onChange(of: filterManager.adjustments) { _ in
+            schedulePreviewRender(fast: true)
+        }
+    }
+
+    // MARK: - Top Bar
+    private var topActionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    showSettingsSheet = true
+                } label: {
+                    Label("الإعدادات", systemImage: "gearshape")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.14))
+                        .foregroundColor(.white)
+                        .clipShape(Capsule())
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        exportFilteredImage()
-                    } label: {
-                        if isExporting {
-                            ProgressView()
-                        } else {
-                            Label("Save", systemImage: "square.and.arrow.down")
-                        }
-                    }
-                    .disabled(originalImage == nil || isExporting)
+
+                PhotosPicker(selection: $videoItem, matching: .videos) {
+                    Text("اختيار فيديو")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color(red: 0.10, green: 0.48, blue: 0.28))
+                        .foregroundColor(.white)
+                        .clipShape(Capsule())
                 }
-            }
-            .onChange(of: selectedItem) { newItem in
-                Task { await loadSelectedPhoto(from: newItem) }
-            }
-            .onChange(of: filterManager.selectedFilter) { _ in renderPreview() }
-            .onChange(of: filterManager.intensity) { _ in renderPreview() }
-            .onChange(of: filterManager.adjustments) { _ in renderPreview() }
-            .onChange(of: filterManager.regional) { _ in renderPreview() }
-            .onAppear {
-                if originalImage == nil {
-                    originalImage = makeSampleImage()
-                    renderPreview()
+
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Text("اختيار صورة")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.blue)
+                        .foregroundColor(.white)
+                        .clipShape(Capsule())
+                }
+
+                Button {
+                    filterManager.reset()
+                    schedulePreviewRender(fast: false)
+                } label: {
+                    Text("تراجع")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.12))
+                        .foregroundColor(.white.opacity(0.85))
+                        .clipShape(Capsule())
                 }
             }
         }
     }
 
-    private var imagePreviewArea: some View {
+    // MARK: - Preview Area
+    private var previewArea: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(.secondarySystemBackground))
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color(white: 0.11))
 
-            if let displayed = filterManager.showBeforeAfter ? originalImage : (previewImage ?? originalImage) {
-                Image(uiImage: displayed)
+            if let videoURL {
+                VideoPlayer(player: AVPlayer(url: videoURL))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let img = (isComparingHold ? originalImage : (previewImage ?? originalImage)) {
+                Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
-                Text("Select a photo to begin")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxHeight: 340)
-        .onLongPressGesture(minimumDuration: 0.05, pressing: { pressing in
-            filterManager.showBeforeAfter = pressing
-        }, perform: {})
-    }
-
-    private var pickerBar: some View {
-        HStack {
-            PhotosPicker(selection: $selectedItem, matching: .images) {
-                Label("Choose Photo", systemImage: "photo.on.rectangle")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-
-            Button {
-                filterManager.showBeforeAfter.toggle()
-            } label: {
-                Label(filterManager.showBeforeAfter ? "After" : "Before", systemImage: "eye")
-            }
-            .buttonStyle(.bordered)
-            .disabled(originalImage == nil)
-        }
-    }
-
-    private var tabSelector: some View {
-        Picker("Mode", selection: $activeTab) {
-            ForEach(EditorTab.allCases, id: \.self) { tab in
-                Text(tab.rawValue).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-    }
-
-    private var filtersPanel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                filterChip(title: "None", filter: nil)
-                ForEach(BuiltInFilter.allCases, id: \.self) { item in
-                    filterChip(title: item.rawValue.uppercased(), filter: item)
+                VStack(spacing: 10) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 36))
+                        .foregroundColor(.gray)
+                    Text("اختر صورة أو فيديو للبدء")
+                        .font(.subheadline)
+                        .foregroundColor(.gray)
                 }
             }
 
-            sliderRow(title: "Intensity", value: $filterManager.intensity, range: 0...1)
+            if originalImage != nil && videoURL == nil {
+                VStack {
+                    Text("اضغط مطولاً للمقارنة")
+                        .font(.caption2.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.65))
+                        .clipShape(Capsule())
+                        .padding(.top, 10)
+                    Spacer()
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .onLongPressGesture(
+            minimumDuration: 0.08,
+            pressing: { pressing in
+                isComparingHold = pressing
+            },
+            perform: {}
+        )
+    }
+
+    // MARK: - Bottom Filters & Adjustments Trigger
+    private var bottomFiltersBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                showAdjustmentsSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.4))
+                        .frame(width: 36, height: 4)
+                    Text("التعديلات")
+                        .font(.caption.bold())
+                        .foregroundColor(.orange)
+                }
+                .padding(.top, 2)
+            }
+
+            if filterManager.selectedPresetId != "original" && originalImage != nil {
+                HStack(spacing: 8) {
+                    Text("الشدة")
+                        .font(.caption2.bold())
+                        .foregroundColor(.white)
+                    Slider(value: $filterManager.intensity, in: 0...1)
+                        .tint(.orange)
+                    Text("\(Int(round(filterManager.intensity * 100)))%")
+                        .font(.caption2.bold().monospacedDigit())
+                        .foregroundColor(.white)
+                        .frame(width: 40, alignment: .trailing)
+                }
+                .padding(.horizontal, 6)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(AWPresetsCatalog.items) { preset in
+                        let isSelected = filterManager.selectedPresetId == preset.id
+                        Button {
+                            filterManager.selectedPresetId = preset.id
+                            schedulePreviewRender(fast: false)
+                        } label: {
+                            VStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color(white: 0.22))
+                                    .frame(width: 64, height: 52)
+                                    .overlay(
+                                        Image(systemName: preset.id == "original" ? "circle.dashed" : "camera.filters")
+                                            .foregroundColor(isSelected ? .orange : .white.opacity(0.8))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 2)
+                                    )
+
+                                Text(preset.title)
+                                    .font(.caption.bold())
+                                    .foregroundColor(isSelected ? .orange : .white)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+            .frame(height: 82)
+        }
+        .padding(8)
+        .background(Color(white: 0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Adjustments Drawer
+    private var adjustmentsDrawer: some View {
+        ZStack {
+            Color(white: 0.11).ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                HStack {
+                    Button("إعادة") {
+                        filterManager.adjustments = AWAdjustmentsState()
+                        schedulePreviewRender(fast: false)
+                    }
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.14))
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
+
+                    Spacer()
+
+                    Text("التعديلات")
+                        .font(.headline.bold())
+                        .foregroundColor(.white)
+
+                    Spacer()
+
+                    Button("تم") {
+                        showAdjustmentsSheet = false
+                        schedulePreviewRender(fast: false)
+                    }
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.18))
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
+                }
+
+                ScrollView {
+                    VStack(spacing: 16) {
+                        sliderItem("Whites", $filterManager.adjustments.whites, -1...1)
+                        sliderItem("Blacks", $filterManager.adjustments.blacks, -1...1)
+                        sliderItem("Saturation", $filterManager.adjustments.saturation, -1...1)
+                        sliderItem("Vibrance", $filterManager.adjustments.vibrance, -1...1)
+                        sliderItem("Temperature", $filterManager.adjustments.temperature, -1...1)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .padding(16)
+        }
+        .environment(\.layoutDirection, layoutDirection)
+    }
+
+    private func sliderItem(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                Spacer()
+                Text("\(Int(round(binding.wrappedValue * 100)))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            Slider(value: binding, in: range)
+                .tint(.white)
         }
     }
 
-    private func filterChip(title: String, filter: BuiltInFilter?) -> some View {
-        let isSelected = filterManager.selectedFilter == filter
-        return Button(title) {
-            filterManager.selectedFilter = filter
-        }
-        .font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
-        .foregroundStyle(isSelected ? .white : .primary)
-        .clipShape(Capsule())
-    }
-
-    private var adjustmentsPanel: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                sliderRow(title: "Temperature", value: $filterManager.adjustments.temperature, range: -1...1)
-                sliderRow(title: "Saturation", value: $filterManager.adjustments.saturation, range: -1...1)
-                sliderRow(title: "Vibrance", value: $filterManager.adjustments.vibrance, range: -1...1)
-                sliderRow(title: "Whites", value: $filterManager.adjustments.whites, range: -1...1)
-                sliderRow(title: "Blacks", value: $filterManager.adjustments.blacks, range: -1...1)
-                sliderRow(title: "Sharpness", value: $filterManager.adjustments.sharpness, range: -1...1)
+    // MARK: - Settings Drawer
+    private var settingsDrawer: some View {
+        NavigationStack {
+            List {
+                Section("حفظ الصورة") {
+                    Button("حفظ الصورة المعدّلة في الاستوديو") {
+                        saveCurrentPhoto()
+                    }
+                    .disabled(originalImage == nil)
+                }
+            }
+            .navigationTitle("الإعدادات")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("تم") { showSettingsSheet = false }
+                }
             }
         }
     }
 
-    private var regionalPanel: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                Toggle("Enable Regional Mask", isOn: $filterManager.regional.isEnabled)
-                sliderRow(title: "Position Y", value: $filterManager.regional.positionY, range: 0...1)
-                sliderRow(title: "Band Span", value: $filterManager.regional.span, range: 0.05...1)
-                sliderRow(title: "Edge Softness", value: $filterManager.regional.softness, range: 0.01...0.5)
-                sliderRow(title: "Brightness", value: $filterManager.regional.brightness, range: -0.5...0.5)
-                sliderRow(title: "Contrast", value: $filterManager.regional.contrast, range: -0.6...0.8)
-                sliderRow(title: "Regional Temp", value: $filterManager.regional.temperature, range: -1...1)
-            }
-        }
-    }
-
-    private func sliderRow(title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        HStack {
-            Text(title)
-                .font(.footnote)
-                .frame(width: 105, alignment: .leading)
-            Slider(value: value, in: range)
-            Text(String(format: "%.2f", value.wrappedValue))
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .trailing)
-        }
-    }
-
-    private func loadSelectedPhoto(from item: PhotosPickerItem?) async {
-        guard let item else { return }
+    // MARK: - Media Loading & Smooth Rendering
+    private func loadPhoto(from item: PhotosPickerItem) async {
         do {
             if let data = try await item.loadTransferable(type: Data.self),
-               let image = UIImage(data: data) {
-                originalImage = image
+               let img = UIImage(data: data) {
+                videoURL = nil
+                originalImage = img
+                previewImage = img
                 statusMessage = nil
-                renderPreview()
+                schedulePreviewRender(fast: false)
             }
         } catch {
-            statusMessage = "Failed to load image: \(error.localizedDescription)"
+            statusMessage = "تعذر تحميل الصورة"
         }
     }
 
-    private func renderPreview() {
-        guard let sourceUIImage = originalImage else {
-            previewImage = nil
-            return
+    private func loadVideo(from item: PhotosPickerItem) async {
+        do {
+            if let movie = try await item.loadTransferable(type: MovieTransferable.self) {
+                originalImage = nil
+                previewImage = nil
+                videoURL = movie.url
+                statusMessage = nil
+            }
+        } catch {
+            statusMessage = "تعذر تحميل الفيديو"
         }
+    }
 
-        let baseCI: CIImage?
-        if let cg = sourceUIImage.cgImage {
-            baseCI = CIImage(cgImage: cg)
-        } else {
-            baseCI = CIImage(image: sourceUIImage)
+    private func schedulePreviewRender(fast: Bool) {
+        guard let source = originalImage else { return }
+        let presetId = filterManager.selectedPresetId
+        let intensity = filterManager.intensity
+        let adj = filterManager.adjustments
+
+        renderTask?.cancel()
+        renderTask = Task.detached(priority: .userInitiated) {
+            if fast {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+            if Task.isCancelled { return }
+
+            let workingImage = fast ? downsampledImage(source, maxDimension: 1280) : source
+            let rendered = AWMediaEngine.shared.renderPhoto(
+                workingImage,
+                presetId: presetId,
+                intensity: intensity,
+                adj: adj
+            )
+
+            if Task.isCancelled { return }
+            await MainActor.run {
+                previewImage = rendered
+            }
         }
+    }
 
-        guard let ciInput = baseCI else { return }
+    private nonisolated func downsampledImage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let maxSide = max(image.size.width, image.size.height)
+        guard maxSide > maxDimension else { return image }
+        let scale = maxDimension / maxSide
+        let targetSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
 
-        let outputCI = FilmFilterEngine.apply(
-            to: ciInput,
-            filter: filterManager.selectedFilter,
+    private func saveCurrentPhoto() {
+        guard let base = originalImage else { return }
+        let fullRes = AWMediaEngine.shared.renderPhoto(
+            base,
+            presetId: filterManager.selectedPresetId,
             intensity: filterManager.intensity,
-            adjustments: filterManager.adjustments,
-            regional: filterManager.regional
+            adj: filterManager.adjustments
         )
-
-        if let outCG = FilmFilterEngine.ciContext.createCGImage(outputCI, from: outputCI.extent) {
-            previewImage = UIImage(cgImage: outCG, scale: sourceUIImage.scale, orientation: sourceUIImage.imageOrientation)
-        }
-    }
-
-    private func exportFilteredImage() {
-        guard let img = previewImage ?? originalImage else { return }
-        isExporting = true
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             Task { @MainActor in
-                defer { isExporting = false }
                 guard status == .authorized || status == .limited else {
-                    statusMessage = "Photo library permission denied."
+                    statusMessage = "يرجى السماح بالوصول للاستوديو"
                     return
                 }
                 PHPhotoLibrary.shared().performChanges({
-                    PHAssetChangeRequest.creationRequestForAsset(from: img)
-                }) { success, error in
+                    PHAssetChangeRequest.creationRequestForAsset(from: fullRes)
+                }) { ok, _ in
                     Task { @MainActor in
-                        if success {
-                            statusMessage = "Saved to Photos."
-                        } else {
-                            statusMessage = error?.localizedDescription ?? "Save failed."
-                        }
+                        statusMessage = ok ? "تم الحفظ في الاستوديو" : "فشل الحفظ"
                     }
                 }
             }
         }
     }
+}
 
-    private func makeSampleImage() -> UIImage {
-        let size = CGSize(width: 900, height: 600)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { ctx in
-            let rect = CGRect(origin: .zero, size: size)
-            let colors = [UIColor.systemTeal.cgColor, UIColor.systemOrange.cgColor]
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
-                ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
-            }
-            ctx.cgContext.setFillColor(UIColor.black.withAlphaComponent(0.25).cgColor)
-            ctx.cgContext.fill(CGRect(x: 0, y: size.height * 0.65, width: size.width, height: size.height * 0.35))
+private struct MovieTransferable: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(received.file.pathExtension.isEmpty ? "mp4" : received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: tempURL)
+            return Self(url: tempURL)
         }
     }
 }
