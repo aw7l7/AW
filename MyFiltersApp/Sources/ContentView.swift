@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 import Photos
 import AVFoundation
+import AVKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
@@ -30,26 +31,33 @@ struct ContentView: View {
         saveSuccess ? AWStrings.savedSuccessfully.rawValue : AWStrings.errorSaving.rawValue
     }
 
+    private var previewDisplayImage: UIImage? {
+        filterManager.filteredImage ?? selectedImage
+    }
+
     var body: some View {
         NavigationView {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(spacing: 0) {
+                VStack(spacing: 12) {
                     // MARK: - Top Toolbar
                     topToolbar
-                        .padding(.horizontal)
+                        .padding(.horizontal, 12)
                         .padding(.top, 8)
 
                     // MARK: - Image/Video Preview
-                    PreviewView(selectedImage: $selectedImage, selectedVideo: $selectedVideo)
-                        .frame(maxHeight: 420)
-                        .padding()
+                    PreviewView(
+                        displayImage: previewDisplayImage,
+                        selectedVideo: $selectedVideo
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 12)
 
                     // MARK: - Bottom Filter Category Bar
                     filterCategoryBar
-                        .padding(.horizontal)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarHidden(true)
@@ -85,12 +93,16 @@ struct ContentView: View {
                     filterManager.originalImage = image
                     filterManager.filteredImage = image
                     filterManager.appliedFilters = []
+                    selectedVideo = nil
                 }
             }
             .onChange(of: selectedVideo) { newURL in
                 if let url = newURL {
                     filterManager.originalVideoURL = url
                     filterManager.filteredVideoURL = url
+                    selectedImage = nil
+                    filterManager.originalImage = nil
+                    filterManager.filteredImage = nil
                 }
             }
         }
@@ -99,77 +111,122 @@ struct ContentView: View {
 
     // MARK: - Top Toolbar
     private var topToolbar: some View {
-        HStack(spacing: 12) {
-            Button(AWStrings.undo.rawValue) {
-                filterManager.undo()
-            }
-            .buttonStyle(.bordered)
-            .tint(.gray)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(AWStrings.undo.rawValue) {
+                    filterManager.undo()
+                }
+                .buttonStyle(.bordered)
+                .tint(.gray)
 
-            Button(AWStrings.selectImage.rawValue) {
-                isShowingPhotoPicker = true
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.blue)
+                Button(AWStrings.selectImage.rawValue) {
+                    isShowingPhotoPicker = true
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
 
-            Button(AWStrings.selectVideo.rawValue) {
-                isShowingVideoPicker = true
-            }
-            .buttonStyle(.bordered)
-            .tint(.green)
+                Button(AWStrings.selectVideo.rawValue) {
+                    isShowingVideoPicker = true
+                }
+                .buttonStyle(.bordered)
+                .tint(.green)
 
-            Button(AWStrings.settings.rawValue) {
-                showSettings = true
-            }
-            .buttonStyle(.bordered)
-            .tint(.purple)
+                Button(AWStrings.settings.rawValue) {
+                    showSettings = true
+                }
+                .buttonStyle(.bordered)
+                .tint(.purple)
 
-            Button(AWStrings.save.rawValue) {
-                saveFilteredImage()
+                Button(AWStrings.save.rawValue) {
+                    saveFilteredImage()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.orange)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
-        .background(Color.gray.opacity(0.3))
-        .cornerRadius(12)
+        .frame(maxWidth: .infinity)
+        .background(Color.gray.opacity(0.25))
+        .cornerRadius(14)
     }
 
     // MARK: - Filter Category Bar
     private var filterCategoryBar: some View {
-        HStack(spacing: 4) {
-            ForEach(FilterCategory.allCases) { category in
-                FilterCategoryButton(category: category, isSelected: filterManager.currentCategory == category) {
-                    withAnimation { filterManager.currentCategory = category }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(FilterCategory.allCases) { category in
+                    FilterCategoryButton(category: category, isSelected: filterManager.currentCategory == category) {
+                        withAnimation {
+                            filterManager.currentCategory = category
+                            if category == .original {
+                                filterManager.filteredImage = filterManager.originalImage
+                                filterManager.appliedFilters = []
+                            }
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
+        .frame(maxWidth: .infinity)
         .background(Color.gray.opacity(0.2))
-        .cornerRadius(12)
+        .cornerRadius(14)
     }
 
     // MARK: - Save Function
     private func saveFilteredImage() {
-        guard let image = filterManager.filteredImage ?? selectedImage else { return }
+        guard let image = filterManager.filteredImage ?? selectedImage else {
+            saveSuccess = false
+            showSaveAlert = true
+            return
+        }
 
-        PHPhotoLibrary.requestAuthorization { status in
+        let performSave = {
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }) { success, error in
+                DispatchQueue.main.async {
+                    if let error = error {
+                        print("Error saving: \(error.localizedDescription)")
+                        self.saveSuccess = false
+                    } else {
+                        self.saveSuccess = success
+                    }
+                    self.showSaveAlert = true
+                }
+            }
+        }
+
+        if #available(iOS 14, *) {
+            let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
             if status == .authorized || status == .limited {
-                PHPhotoLibrary.shared().performChanges {
-                    PHAssetChangeRequest.creationRequestForAsset(from: image)
-                } completionHandler: { success, error in
+                performSave()
+            } else if status == .notDetermined {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
                     DispatchQueue.main.async {
-                        if let error = error {
-                            print("Error saving: \(error.localizedDescription)")
-                            saveSuccess = false
+                        if newStatus == .authorized || newStatus == .limited {
+                            performSave()
                         } else {
-                            saveSuccess = success
+                            self.saveSuccess = false
+                            self.showSaveAlert = true
                         }
-                        showSaveAlert = true
                     }
                 }
             } else {
+                saveSuccess = false
+                showSaveAlert = true
+            }
+        } else {
+            PHPhotoLibrary.requestAuthorization { status in
                 DispatchQueue.main.async {
-                    saveSuccess = false
-                    showSaveAlert = true
+                    if status == .authorized {
+                        performSave()
+                    } else {
+                        self.saveSuccess = false
+                        self.showSaveAlert = true
+                    }
                 }
             }
         }
@@ -254,7 +311,8 @@ struct FilterCategoryButton: View {
     var body: some View {
         Button(action: action) {
             Text(category.arabic)
-                .font(.subheadline)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
                 .foregroundColor(isSelected ? .white : .primary)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 16)
@@ -267,18 +325,20 @@ struct FilterCategoryButton: View {
 
 // MARK: - Preview View
 struct PreviewView: View {
-    @Binding var selectedImage: UIImage?
+    let displayImage: UIImage?
     @Binding var selectedVideo: URL?
 
     var body: some View {
         ZStack {
-            if let selectedImage = selectedImage {
-                Image(uiImage: selectedImage)
+            if let image = displayImage {
+                Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .cornerRadius(12)
-            } else if let selectedVideo = selectedVideo {
-                VideoPreview(url: selectedVideo)
+            } else if let videoURL = selectedVideo {
+                VideoPreview(url: videoURL)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .cornerRadius(12)
             } else {
                 VStack(spacing: 16) {
@@ -292,24 +352,43 @@ struct PreviewView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.gray.opacity(0.3))
-        .cornerRadius(12)
+        .background(Color.gray.opacity(0.25))
+        .cornerRadius(14)
     }
 }
 
 // MARK: - Video Preview
 struct VideoPreview: View {
     let url: URL
+    @State private var player: AVPlayer?
 
     var body: some View {
-        VStack {
-            Image(systemName: "video")
-                .font(.system(size: 60))
-                .foregroundColor(.gray)
-            Text("Video preview")
-                .foregroundColor(.gray)
+        ZStack {
+            if let player = player {
+                VideoPlayer(player: player)
+                    .onAppear {
+                        player.play()
+                    }
+                    .onDisappear {
+                        player.pause()
+                    }
+            } else {
+                ProgressView()
+                    .tint(.white)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            let newPlayer = AVPlayer(url: url)
+            newPlayer.isMuted = false
+            self.player = newPlayer
+            newPlayer.play()
+        }
+        .onChange(of: url) { newURL in
+            player?.pause()
+            let newPlayer = AVPlayer(url: newURL)
+            self.player = newPlayer
+            newPlayer.play()
+        }
     }
 }
 
@@ -486,6 +565,7 @@ struct SettingsView: View {
                         .font(.headline)
                         .foregroundColor(.white)
                 }
+                .padding(.horizontal)
 
                 // Preset filters section
                 VStack(spacing: 12) {
