@@ -82,7 +82,7 @@ struct ComparisonView: View {
                 .gesture(
                     DragGesture(coordinateSpace: .global)
                         .onChanged { value in
-                            let newPosition = value.translation.x
+                            let newPosition = value.translation.width
                             _ = min(max(newPosition / comparisonWidth, -1), 1)
                         }
                 )
