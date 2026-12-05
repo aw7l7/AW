@@ -92,6 +92,47 @@ enum FilmFilterEngine {
         return current.cropped(to: extent)
     }
 
+    private static func applyWarmFilm(to image: CIImage) -> CIImage {
+        let temp = CIFilter.temperatureAndTint()
+        temp.inputImage = image
+        temp.neutral = CIVector(x: 7400, y: 0)
+        temp.targetNeutral = CIVector(x: 6500, y: 0)
+
+        let controls = CIFilter.colorControls()
+        controls.inputImage = temp.outputImage ?? image
+        controls.saturation = 1.08
+        controls.brightness = 0.02
+        controls.contrast = 1.05
+        return controls.outputImage ?? image
+    }
+
+    private static func applyBalancedCinema(to image: CIImage) -> CIImage {
+        let hs = CIFilter.highlightShadowAdjust()
+        hs.inputImage = image
+        hs.highlightAmount = 0.9
+        hs.shadowAmount = 1.12
+
+        let controls = CIFilter.colorControls()
+        controls.inputImage = hs.outputImage ?? image
+        controls.saturation = 1.03
+        controls.contrast = 1.08
+        return controls.outputImage ?? image
+    }
+
+    private static func applyMoodyCool(to image: CIImage) -> CIImage {
+        let temp = CIFilter.temperatureAndTint()
+        temp.inputImage = image
+        temp.neutral = CIVector(x: 5400, y: 0)
+        temp.targetNeutral = CIVector(x: 6500, y: 0)
+
+        let controls = CIFilter.colorControls()
+        controls.inputImage = temp.outputImage ?? image
+        controls.saturation = 0.92
+        controls.brightness = -0.02
+        controls.contrast = 1.1
+        return controls.outputImage ?? image
+    }
+
     private static func applyGlobalAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
         var current = image
 
@@ -125,27 +166,4 @@ enum FilmFilterEngine {
         if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
             let hs = CIFilter.highlightShadowAdjust()
             hs.inputImage = current
-            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.whites * 0.65)))
-            hs.shadowAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.blacks * 0.75)))
-            current = hs.outputImage ?? current
-        }
-
-        if abs(adjustments.sharpness) > 0.001 {
-            let sharp = CIFilter.sharpenLuminance()
-            sharp.inputImage = current
-            sharp.sharpness = Float(max(0.0, min(2.0, (adjustments.sharpness + 1.0) * 0.9)))
-            current = sharp.outputImage ?? current
-        }
-
-        return current
-    }
-
-    private static func applyRegionalAdjustment(to image: CIImage, regional: RegionalAdjustment, extent: CGRect) -> CIImage {
-        var regionStyled = image
-
-        if abs(regional.temperature) > 0.001 {
-            let temp = CIFilter.temperatureAndTint()
-            temp.inputImage = regionStyled
-            let kelvin = 6500.0 + (regional.temperature * 3400.0)
-            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
-            temp.targetNeutral = CIVector(x: 6500, y: 0)
+            hs.highlightAmount = Float(max(0.0, min(1.5, 1.
