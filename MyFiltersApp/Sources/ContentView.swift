@@ -108,4 +108,44 @@ enum FilmFilterEngine {
             let color = CIFilter.colorControls()
             color.inputImage = current
             color.saturation = Float(max(0.0, min(2.2, 1.0 + adjustments.saturation * 1.1)))
-            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.
+            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.08)
+            let contrastShift = 1.0 + (adjustments.whites * 0.18) - (adjustments.blacks * 0.18)
+            color.brightness = Float(max(-0.5, min(0.5, brightnessShift)))
+            color.contrast = Float(max(0.4, min(1.8, contrastShift)))
+            current = color.outputImage ?? current
+        }
+
+        if abs(adjustments.vibrance) > 0.001 {
+            let vib = CIFilter.vibrance()
+            vib.inputImage = current
+            vib.amount = Float(max(-1.5, min(1.5, adjustments.vibrance * 1.5)))
+            current = vib.outputImage ?? current
+        }
+
+        if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
+            let hs = CIFilter.highlightShadowAdjust()
+            hs.inputImage = current
+            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.whites * 0.65)))
+            hs.shadowAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.blacks * 0.75)))
+            current = hs.outputImage ?? current
+        }
+
+        if abs(adjustments.sharpness) > 0.001 {
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = current
+            sharp.sharpness = Float(max(0.0, min(2.0, (adjustments.sharpness + 1.0) * 0.9)))
+            current = sharp.outputImage ?? current
+        }
+
+        return current
+    }
+
+    private static func applyRegionalAdjustment(to image: CIImage, regional: RegionalAdjustment, extent: CGRect) -> CIImage {
+        var regionStyled = image
+
+        if abs(regional.temperature) > 0.001 {
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = regionStyled
+            let kelvin = 6500.0 + (regional.temperature * 3400.0)
+            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
+            temp.targetNeutral = CIVector(x: 6500, y: 0)
