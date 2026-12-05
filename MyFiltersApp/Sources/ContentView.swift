@@ -7,8 +7,9 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
 
-// MARK: - Adjustments Model
+// MARK: - Adjustments & Regional Mask Models
 struct ImageAdjustments: Equatable {
+    var sharpness: Double = 0.0
     var whites: Double = 0.0
     var blacks: Double = 0.0
     var saturation: Double = 0.0
@@ -16,11 +17,39 @@ struct ImageAdjustments: Equatable {
     var temperature: Double = 0.0
 
     var hasChanges: Bool {
+        abs(sharpness) > 0.001 ||
         abs(whites) > 0.001 ||
         abs(blacks) > 0.001 ||
         abs(saturation) > 0.001 ||
         abs(vibrance) > 0.001 ||
         abs(temperature) > 0.001
+    }
+}
+
+struct RegionalAdjustment: Equatable {
+    var isEnabled: Bool = false
+    var showGuide: Bool = true
+    /// موقع المنطقة عمودياً من 0.0 (الأعلى) إلى 1.0 (الأسفل)
+    var positionY: Double = 0.35
+    /// سماكة/نطاق المنطقة من 0.10 إلى 0.85
+    var span: Double = 0.32
+    /// نعومة الحواف (التلاشي) من 0.05 إلى 0.50
+    var softness: Double = 0.18
+
+    var brightness: Double = 0.0
+    var contrast: Double = 0.0
+    var sharpness: Double = 0.0
+    var saturation: Double = 0.0
+    var temperature: Double = 0.0
+
+    var hasChanges: Bool {
+        isEnabled && (
+            abs(brightness) > 0.001 ||
+            abs(contrast) > 0.001 ||
+            abs(sharpness) > 0.001 ||
+            abs(saturation) > 0.001 ||
+            abs(temperature) > 0.001
+        )
     }
 }
 
@@ -32,7 +61,8 @@ enum FilmFilterEngine {
         to source: CIImage,
         filter: BuiltInFilter?,
         intensity: Double,
-        adjustments: ImageAdjustments = ImageAdjustments()
+        adjustments: ImageAdjustments = ImageAdjustments(),
+        regional: RegionalAdjustment = RegionalAdjustment()
     ) -> CIImage {
         let clampedIntensity = max(0.0, min(1.0, intensity))
         let extent = source.extent
@@ -56,14 +86,18 @@ enum FilmFilterEngine {
             current = dissolve.outputImage ?? styled
         }
 
-        current = applyAdjustments(to: current, adjustments: adjustments)
+        current = applyGlobalAdjustments(to: current, adjustments: adjustments)
+
+        if regional.hasChanges {
+            current = applyRegionalAdjustment(to: current, regional: regional, extent: extent)
+        }
+
         return current.cropped(to: extent)
     }
 
-    private static func applyAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
+    private static func applyGlobalAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
         var current = image
 
-        // 1. الحرارة (Temperature)
         if abs(adjustments.temperature) > 0.001 {
             let temp = CIFilter.temperatureAndTint()
             temp.inputImage = current
@@ -73,7 +107,6 @@ enum FilmFilterEngine {
             current = temp.outputImage ?? current
         }
 
-        // 2. التشبع (Saturation) + لمسة البياض/السواد
         if abs(adjustments.saturation) > 0.001 || abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
             let color = CIFilter.colorControls()
             color.inputImage = current
@@ -85,7 +118,6 @@ enum FilmFilterEngine {
             current = color.outputImage ?? current
         }
 
-        // 3. الحيوية (Vibrance)
         if abs(adjustments.vibrance) > 0.001 {
             let vib = CIFilter.vibrance()
             vib.inputImage = current
@@ -93,7 +125,6 @@ enum FilmFilterEngine {
             current = vib.outputImage ?? current
         }
 
-        // 4. تحكم إضافي واضح في البياض والسواد عبر HighlightShadowAdjust
         if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
             let hs = CIFilter.highlightShadowAdjust()
             hs.inputImage = current
@@ -102,12 +133,80 @@ enum FilmFilterEngine {
             current = hs.outputImage ?? current
         }
 
+        if abs(adjustments.sharpness) > 0.001 {
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = current
+            sharp.sharpness = Float(max(0.0, min(2.0, (adjustments.sharpness + 1.0) * 0.9)))
+            current = sharp.outputImage ?? current
+        }
+
         return current
+    }
+
+    private static func applyRegionalAdjustment(to image: CIImage, regional: RegionalAdjustment, extent: CGRect) -> CIImage {
+        var regionStyled = image
+
+        if abs(regional.temperature) > 0.001 {
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = regionStyled
+            let kelvin = 6500.0 + (regional.temperature * 3400.0)
+            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
+            temp.targetNeutral = CIVector(x: 6500, y: 0)
+            regionStyled = temp.outputImage ?? regionStyled
+        }
+
+        if abs(regional.brightness) > 0.001 || abs(regional.contrast) > 0.001 || abs(regional.saturation) > 0.001 {
+            let cc = CIFilter.colorControls()
+            cc.inputImage = regionStyled
+            cc.brightness = Float(max(-0.6, min(0.6, regional.brightness * 0.35)))
+            cc.contrast = Float(max(0.4, min(1.9, 1.0 + regional.contrast * 0.75)))
+            cc.saturation = Float(max(0.0, min(2.2, 1.0 + regional.saturation * 1.1)))
+            regionStyled = cc.outputImage ?? regionStyled
+        }
+
+        if abs(regional.sharpness) > 0.001 {
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = regionStyled
+            sharp.sharpness = Float(max(0.0, min(2.0, (regional.sharpness + 1.0) * 0.95)))
+            regionStyled = sharp.outputImage ?? regionStyled
+        }
+
+        // قناع شريطي ناعم يطابق مكان المؤشر على الصورة (CIImage y=0 في الأسفل، لذلك نعكس positionY)
+        let centerY = extent.minY + (1.0 - max(0.0, min(1.0, regional.positionY))) * extent.height
+        let halfBand = max(20.0, extent.height * (regional.span * 0.5))
+        let feather = max(12.0, extent.height * (regional.softness * 0.5))
+
+        let topEdge = centerY + halfBand
+        let bottomEdge = centerY - halfBand
+
+        let maskFilter = CIFilter.linearGradient()
+        maskFilter.point0 = CGPoint(x: extent.midX, y: bottomEdge - feather)
+        maskFilter.color0 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
+        maskFilter.point1 = CGPoint(x: extent.midX, y: bottomEdge + feather)
+        maskFilter.color1 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        let lowerMask = (maskFilter.outputImage ?? CIImage.black()).cropped(to: extent)
+
+        let upperMaskFilter = CIFilter.linearGradient()
+        upperMaskFilter.point0 = CGPoint(x: extent.midX, y: topEdge - feather)
+        upperMaskFilter.color0 = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        upperMaskFilter.point1 = CGPoint(x: extent.midX, y: topEdge + feather)
+        upperMaskFilter.color1 = CIColor(red: 0, green: 0, blue: 0, alpha: 1)
+        let upperMask = (upperMaskFilter.outputImage ?? CIImage.white()).cropped(to: extent)
+
+        let combinedMask = lowerMask.applyingFilter("CIMultiplyCompositing", parameters: [
+            kCIInputBackgroundImageKey: upperMask
+        ]).cropped(to: extent)
+
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = regionStyled.cropped(to: extent)
+        blend.backgroundImage = image.cropped(to: extent)
+        blend.maskImage = combinedMask
+
+        return (blend.outputImage ?? image).cropped(to: extent)
     }
 
     private static func applyWarmFilm(to image: CIImage) -> CIImage {
         var current = image
-
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
         temp.neutral = CIVector(x: 7100, y: 0)
@@ -133,13 +232,11 @@ enum FilmFilterEngine {
         vibrance.inputImage = current
         vibrance.amount = 0.18
         current = vibrance.outputImage ?? current
-
         return current
     }
 
     private static func applyBalancedCinema(to image: CIImage) -> CIImage {
         var current = image
-
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
         temp.neutral = CIVector(x: 6800, y: -3)
@@ -171,13 +268,11 @@ enum FilmFilterEngine {
         vignette.intensity = 0.28
         vignette.radius = 1.9
         current = vignette.outputImage ?? current
-
         return current
     }
 
     private static func applyMoodyCool(to image: CIImage) -> CIImage {
         var current = image
-
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
         temp.neutral = CIVector(x: 5650, y: 0)
@@ -210,7 +305,6 @@ enum FilmFilterEngine {
         vignette.intensity = 0.42
         vignette.radius = 1.7
         current = vignette.outputImage ?? current
-
         return current
     }
 
@@ -218,10 +312,11 @@ enum FilmFilterEngine {
         from source: UIImage,
         filter: BuiltInFilter?,
         intensity: Double,
-        adjustments: ImageAdjustments = ImageAdjustments()
+        adjustments: ImageAdjustments = ImageAdjustments(),
+        regional: RegionalAdjustment = RegionalAdjustment()
     ) -> UIImage? {
         guard let ciImage = CIImage(image: source) else { return nil }
-        let output = apply(to: ciImage, filter: filter, intensity: intensity, adjustments: adjustments)
+        let output = apply(to: ciImage, filter: filter, intensity: intensity, adjustments: adjustments, regional: regional)
         guard let cgImage = ciContext.createCGImage(output, from: output.extent) else { return nil }
         return UIImage(cgImage: cgImage, scale: source.scale, orientation: source.imageOrientation)
     }
@@ -230,12 +325,13 @@ enum FilmFilterEngine {
         for asset: AVAsset,
         filter: BuiltInFilter?,
         intensity: Double,
-        adjustments: ImageAdjustments = ImageAdjustments()
+        adjustments: ImageAdjustments = ImageAdjustments(),
+        regional: RegionalAdjustment = RegionalAdjustment()
     ) -> AVVideoComposition? {
         let hasFilter = filter != nil && intensity > 0.001
-        guard hasFilter || adjustments.hasChanges else { return nil }
+        guard hasFilter || adjustments.hasChanges || regional.hasChanges else { return nil }
         return AVMutableVideoComposition(asset: asset) { request in
-            let output = apply(to: request.sourceImage, filter: filter, intensity: intensity, adjustments: adjustments)
+            let output = apply(to: request.sourceImage, filter: filter, intensity: intensity, adjustments: adjustments, regional: regional)
             request.finish(with: output, context: ciContext)
         }
     }
@@ -263,6 +359,10 @@ struct ContentView: View {
     @State private var isShowingVideoPicker = false
     @State private var showSettings = false
     @State private var showAdjustmentsSheet = false
+    @State private var showRegionalSheet = false
+    @State private var showSaveSheet = false
+    @State private var shareFileURL: URL?
+    @State private var showShareSheet = false
     @State private var isComparingOriginal = false
 
     @State private var isSaving = false
@@ -284,14 +384,23 @@ struct ContentView: View {
         selectedImage != nil || selectedVideo != nil
     }
 
+    private var hasAnyEdit: Bool {
+        filterManager.selectedFilter != nil || filterManager.adjustments.hasChanges || filterManager.regional.hasChanges
+    }
+
     var body: some View {
         NavigationView {
             ZStack {
-                Color.black.ignoresSafeArea()
+                LinearGradient(
+                    colors: [Color(red: 0.06, green: 0.06, blue: 0.08), Color.black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
 
-                VStack(spacing: 10) {
-                    topToolbar
-                        .padding(.horizontal, 12)
+                VStack(spacing: 12) {
+                    topModernHeader
+                        .padding(.horizontal, 14)
                         .padding(.top, 6)
 
                     ZStack(alignment: .top) {
@@ -301,41 +410,42 @@ struct ContentView: View {
                             selectedFilter: filterManager.selectedFilter,
                             filterIntensity: filterManager.filterIntensity,
                             adjustments: filterManager.adjustments,
+                            regional: filterManager.regional,
                             isComparingOriginal: $isComparingOriginal
                         )
 
-                        if selectedImage != nil && (filterManager.selectedFilter != nil || filterManager.adjustments.hasChanges) {
-                            Text(isComparingOriginal ? "الأصلية" : "اضغط مطوّلاً للمقارنة")
+                        if selectedImage != nil && hasAnyEdit {
+                            Text(isComparingOriginal ? "الصورة الأصلية" : "اضغط مطوّلاً للمقارنة")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.black.opacity(0.6))
-                                .cornerRadius(12)
-                                .padding(.top, 10)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(.ultraThinMaterial)
+                                .clipShape(Capsule())
+                                .padding(.top, 12)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
 
-                    bottomFilterPanel
-                        .padding(.horizontal, 12)
+                    bottomModernDock
+                        .padding(.horizontal, 14)
                         .padding(.bottom, 10)
                 }
 
                 if isSaving {
-                    Color.black.opacity(0.55).ignoresSafeArea()
-                    VStack(spacing: 12) {
+                    Color.black.opacity(0.65).ignoresSafeArea()
+                    VStack(spacing: 14) {
                         ProgressView()
-                            .scaleEffect(1.3)
-                            .tint(.white)
-                        Text(selectedVideo != nil ? "جاري تصدير وحفظ الفيديو..." : "جاري حفظ الصورة...")
-                            .font(.subheadline.weight(.medium))
+                            .scaleEffect(1.35)
+                            .tint(.orange)
+                        Text(selectedVideo != nil ? "جاري تصدير وحفظ الفيديو..." : "جاري تجهيز وحفظ الصورة...")
+                            .font(.subheadline.weight(.semibold))
                             .foregroundColor(.white)
                     }
-                    .padding(24)
-                    .background(Color(.systemGray6).opacity(0.25))
-                    .cornerRadius(16)
+                    .padding(26)
+                    .background(Color(white: 0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -348,21 +458,48 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(activeVideoURL: selectedVideo)
-                    .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
+                    .environment(\.layoutDirection, .rightToLeft)
             }
             .sheet(isPresented: $showAdjustmentsSheet) {
                 AdjustmentsSheetView(
                     adjustments: $filterManager.adjustments,
-                    onChange: { value in
-                        filterManager.updateAdjustments(value)
-                    },
-                    onReset: {
-                        filterManager.resetAdjustments()
-                    }
+                    onChange: { value in filterManager.updateAdjustments(value) },
+                    onReset: { filterManager.resetAdjustments() }
                 )
                 .environment(\.layoutDirection, .rightToLeft)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showRegionalSheet) {
+                RegionalMaskSheetView(
+                    regional: $filterManager.regional,
+                    onChange: { value in filterManager.updateRegional(value) },
+                    onReset: { filterManager.resetRegional() }
+                )
+                .environment(\.layoutDirection, .rightToLeft)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showSaveSheet) {
+                SaveExportSheetView(
+                    isVideo: selectedVideo != nil,
+                    onSaveCopy: { quality in
+                        showSaveSheet = false
+                        saveCurrentMedia(jpegQuality: quality)
+                    },
+                    onExportShare: { quality in
+                        showSaveSheet = false
+                        exportAndShareMedia(jpegQuality: quality)
+                    }
+                )
+                .environment(\.layoutDirection, .rightToLeft)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showShareSheet) {
+                if let url = shareFileURL {
+                    ShareSheetView(activityItems: [url])
+                }
             }
             .alert(AWStrings.save.rawValue, isPresented: $showSaveAlert) {
                 Button("موافق", role: .cancel) { }
@@ -386,73 +523,122 @@ struct ContentView: View {
         .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
     }
 
-    private var topToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button(AWStrings.undo.rawValue) {
-                    filterManager.resetFilter()
-                }
-                .buttonStyle(.bordered)
-                .tint(.gray)
-                .disabled(filterManager.selectedFilter == nil && !filterManager.adjustments.hasChanges)
-
-                Button(AWStrings.selectImage.rawValue) {
-                    isShowingPhotoPicker = true
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.blue)
-
-                Button(AWStrings.selectVideo.rawValue) {
-                    isShowingVideoPicker = true
-                }
-                .buttonStyle(.bordered)
-                .tint(.green)
-
-                Button(action: { showSettings = true }) {
-                    Label(AWStrings.settings.rawValue, systemImage: "gearshape")
-                }
-                .buttonStyle(.bordered)
-                .tint(.gray)
-
-                Button(AWStrings.save.rawValue) {
-                    saveCurrentMedia()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .disabled(!hasMedia || isSaving)
+    private var topModernHeader: some View {
+        HStack(spacing: 8) {
+            Button {
+                filterManager.resetFilter()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.10))
+                    .foregroundColor(hasAnyEdit ? .white : .gray)
+                    .clipShape(Circle())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .disabled(!hasAnyEdit)
+
+            Menu {
+                Button {
+                    isShowingPhotoPicker = true
+                } label: {
+                    Label(AWStrings.selectImage.rawValue, systemImage: "photo")
+                }
+                Button {
+                    isShowingVideoPicker = true
+                } label: {
+                    Label(AWStrings.selectVideo.rawValue, systemImage: "video")
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus.circle.fill")
+                    Text("اختيار")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 38)
+                .background(Color.blue.gradient)
+                .foregroundColor(.white)
+                .clipShape(Capsule())
+            }
+
+            Spacer()
+
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.10))
+                    .foregroundColor(.white)
+                    .clipShape(Circle())
+            }
+
+            Button {
+                showSaveSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.arrow.up")
+                    Text(AWStrings.save.rawValue)
+                        .font(.subheadline.weight(.bold))
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 38)
+                .background(hasMedia ? Color.orange.gradient : Color.white.opacity(0.12).gradient)
+                .foregroundColor(hasMedia ? .white : .gray)
+                .clipShape(Capsule())
+            }
+            .disabled(!hasMedia || isSaving)
         }
-        .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.08))
-        .cornerRadius(14)
     }
 
-    private var bottomFilterPanel: some View {
+    private var bottomModernDock: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(Color.white.opacity(0.35))
-                    .frame(width: 36, height: 4)
-                Text("اسحب للأعلى للتعديلات")
-                    .font(.caption2)
-                    .foregroundColor(.gray)
+            HStack(spacing: 8) {
+                Button {
+                    showAdjustmentsSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text("التعديلات")
+                            .font(.caption.weight(.bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(filterManager.adjustments.hasChanges ? Color.orange.opacity(0.25) : Color.white.opacity(0.08))
+                    .foregroundColor(filterManager.adjustments.hasChanges ? .orange : .white)
+                    .clipShape(Capsule())
+                }
+
+                Button {
+                    filterManager.regional.isEnabled = true
+                    showRegionalSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                        Text("تحديد منطقة")
+                            .font(.caption.weight(.bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(filterManager.regional.hasChanges ? Color.orange.opacity(0.25) : Color.white.opacity(0.08))
+                    .foregroundColor(filterManager.regional.hasChanges ? .orange : .white)
+                    .clipShape(Capsule())
+                }
             }
-            .padding(.top, 6)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
 
             if filterManager.selectedFilter != nil && hasMedia {
                 HStack(spacing: 10) {
                     Text("الشدة")
-                        .font(.caption)
+                        .font(.caption.weight(.semibold))
                         .foregroundColor(.gray)
 
                     Slider(
                         value: Binding(
                             get: { filterManager.filterIntensity },
-                            set: { newValue in
-                                filterManager.updateIntensity(newValue)
-                            }
+                            set: { newValue in filterManager.updateIntensity(newValue) }
                         ),
                         in: 0...1,
                         step: 0.01,
@@ -463,9 +649,9 @@ struct ContentView: View {
                     .tint(.orange)
 
                     Text("\(Int(filterManager.filterIntensity * 100))%")
-                        .font(.caption.monospacedDigit())
+                        .font(.caption.monospacedDigit().weight(.bold))
                         .foregroundColor(.white)
-                        .frame(width: 38, alignment: .trailing)
+                        .frame(width: 40, alignment: .trailing)
                 }
                 .padding(.horizontal, 12)
             }
@@ -495,20 +681,23 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.08))
-        .cornerRadius(14)
-        .contentShape(Rectangle())
+        .background(Color(white: 0.11))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
         .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
+            DragGesture(minimumDistance: 24)
                 .onEnded { value in
-                    if value.translation.height < -30 && abs(value.translation.height) > abs(value.translation.width) {
+                    if value.translation.height < -35 && abs(value.translation.height) > abs(value.translation.width) {
                         showAdjustmentsSheet = true
                     }
                 }
         )
     }
 
-    private func saveCurrentMedia() {
+    private func saveCurrentMedia(jpegQuality: CGFloat = 0.92) {
         guard !isSaving else { return }
 
         let finishWithMessage: (String) -> Void = { msg in
@@ -523,42 +712,99 @@ struct ContentView: View {
             if let videoURL = selectedVideo {
                 saveFilteredVideo(url: videoURL, completion: finishWithMessage)
             } else if let image = filterManager.filteredImage ?? selectedImage {
-                saveFilteredImage(image, completion: finishWithMessage)
+                saveFilteredImage(image, quality: jpegQuality, completion: finishWithMessage)
             } else {
                 finishWithMessage("لا يوجد محتوى للحفظ.")
             }
         }
 
-        if #available(iOS 14, *) {
-            let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-            if status == .authorized || status == .limited {
-                proceedSave()
-            } else if status == .notDetermined {
-                PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
-                    if newStatus == .authorized || newStatus == .limited {
-                        proceedSave()
-                    } else {
-                        finishWithMessage("تم رفض إذن إضافة الصور. فعّله من الإعدادات.")
-                    }
-                }
-            } else {
-                finishWithMessage("إذن إضافة الصور متوقف. فعّله من إعدادات الآيفون.")
-            }
-        } else {
-            PHPhotoLibrary.requestAuthorization { status in
-                if status == .authorized {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .authorized || status == .limited {
+            proceedSave()
+        } else if status == .notDetermined {
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                if newStatus == .authorized || newStatus == .limited {
                     proceedSave()
                 } else {
-                    finishWithMessage("تم رفض إذن إضافة الصور.")
+                    finishWithMessage("تم رفض إذن إضافة الصور. فعّله من الإعدادات.")
                 }
             }
+        } else {
+            finishWithMessage("إذن إضافة الصور متوقف. فعّله من إعدادات الآيفون.")
         }
     }
 
-    private func saveFilteredImage(_ image: UIImage, completion: @escaping (String) -> Void) {
+    private func exportAndShareMedia(jpegQuality: CGFloat) {
+        guard !isSaving else { return }
+        isSaving = true
+
+        if let videoURL = selectedVideo {
+            let activeFilter = filterManager.selectedFilter
+            let intensity = filterManager.filterIntensity
+            let currentAdjustments = filterManager.adjustments
+            let currentRegional = filterManager.regional
+
+            let asset = AVURLAsset(url: videoURL)
+            guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+                isSaving = false
+                saveAlertMessage = "تعذر تجهيز الفيديو للمشاركة."
+                showSaveAlert = true
+                return
+            }
+
+            let outURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("AW_share_\(UUID().uuidString).mp4")
+            try? FileManager.default.removeItem(at: outURL)
+            exportSession.outputURL = outURL
+            exportSession.outputFileType = .mp4
+            exportSession.videoComposition = FilmFilterEngine.makeVideoComposition(
+                for: asset,
+                filter: activeFilter,
+                intensity: intensity,
+                adjustments: currentAdjustments,
+                regional: currentRegional
+            )
+
+            exportSession.exportAsynchronously {
+                DispatchQueue.main.async {
+                    self.isSaving = false
+                    if exportSession.status == .completed {
+                        self.shareFileURL = outURL
+                        self.showShareSheet = true
+                    } else {
+                        self.saveAlertMessage = "تعذر تصدير الفيديو."
+                        self.showSaveAlert = true
+                    }
+                }
+            }
+        } else if let image = filterManager.filteredImage ?? selectedImage {
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard let data = image.jpegData(compressionQuality: jpegQuality) else {
+                    DispatchQueue.main.async {
+                        self.isSaving = false
+                        self.saveAlertMessage = "تعذر تجهيز الصورة."
+                        self.showSaveAlert = true
+                    }
+                    return
+                }
+                let outURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("AW_share_\(UUID().uuidString).jpg")
+                try? data.write(to: outURL)
+                DispatchQueue.main.async {
+                    self.isSaving = false
+                    self.shareFileURL = outURL
+                    self.showShareSheet = true
+                }
+            }
+        } else {
+            isSaving = false
+        }
+    }
+
+    private func saveFilteredImage(_ image: UIImage, quality: CGFloat, completion: @escaping (String) -> Void) {
         isSaving = true
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let data = image.jpegData(compressionQuality: 0.92) else {
+            guard let data = image.jpegData(compressionQuality: quality) else {
                 completion("تعذر تجهيز الصورة للحفظ.")
                 return
             }
@@ -568,7 +814,7 @@ struct ContentView: View {
                 creationRequest.addResource(with: .photo, data: data, options: nil)
             }) { success, error in
                 if success {
-                    completion("تم حفظ الصورة في الاستوديو بنجاح.")
+                    completion("تم حفظ نسخة الصورة في الاستوديو بنجاح.")
                 } else {
                     completion("فشل الحفظ: \(error?.localizedDescription ?? "تحقق من صلاحية الصور في Info.plist")")
                 }
@@ -581,9 +827,10 @@ struct ContentView: View {
         let activeFilter = filterManager.selectedFilter
         let intensity = filterManager.filterIntensity
         let currentAdjustments = filterManager.adjustments
+        let currentRegional = filterManager.regional
 
         let hasFilter = activeFilter != nil && intensity > 0.001
-        guard hasFilter || currentAdjustments.hasChanges else {
+        guard hasFilter || currentAdjustments.hasChanges || currentRegional.hasChanges else {
             PHPhotoLibrary.shared().performChanges({
                 PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
             }) { success, error in
@@ -609,7 +856,8 @@ struct ContentView: View {
             for: asset,
             filter: activeFilter,
             intensity: intensity,
-            adjustments: currentAdjustments
+            adjustments: currentAdjustments,
+            regional: currentRegional
         )
 
         exportSession.exportAsynchronously {
@@ -640,13 +888,14 @@ struct AdjustmentsSheetView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 18) {
+                    adjustmentSlider(title: "الحدة", value: $adjustments.sharpness)
                     adjustmentSlider(title: "البياض", value: $adjustments.whites)
                     adjustmentSlider(title: "السواد", value: $adjustments.blacks)
                     adjustmentSlider(title: "التشبع", value: $adjustments.saturation)
                     adjustmentSlider(title: "الحيوية", value: $adjustments.vibrance)
                     adjustmentSlider(title: "الحرارة", value: $adjustments.temperature)
                 }
-                .padding(16)
+                .padding(18)
             }
             .background(Color(white: 0.11).ignoresSafeArea())
             .navigationTitle("التعديلات")
@@ -677,7 +926,7 @@ struct AdjustmentsSheetView: View {
                 Spacer()
                 Text("\(Int(round(value.wrappedValue * 100)))")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(.orange)
             }
             Slider(
                 value: Binding(
@@ -692,474 +941,61 @@ struct AdjustmentsSheetView: View {
             )
             .tint(.orange)
         }
+        .padding(12)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 
-// MARK: - Filter Thumbnail Card
-struct FilterThumbnailCard: View {
-    let title: String
-    let thumbnail: UIImage?
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    if let thumb = thumbnail {
-                        Image(uiImage: thumb)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        Color.gray.opacity(0.35)
-                        Image(systemName: "camera.filters")
-                            .foregroundColor(.white.opacity(0.7))
-                    }
-                }
-                .frame(width: 64, height: 64)
-                .clipped()
-                .cornerRadius(10)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 2.5)
-                )
-
-                Text(title)
-                    .font(.caption.weight(isSelected ? .bold : .regular))
-                    .foregroundColor(isSelected ? .orange : .white)
-                    .lineLimit(1)
-            }
-            .frame(width: 72)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Filter Manager
-@MainActor
-class FilterManager: ObservableObject {
-    @Published var originalImage: UIImage?
-    @Published var fastPreviewImage: UIImage?
-    @Published var filteredImage: UIImage?
-    @Published var originalThumbnail: UIImage?
-    @Published var filterThumbnails: [BuiltInFilter: UIImage] = [:]
-
-    @Published var selectedFilter: BuiltInFilter? = nil
-    @Published var filterIntensity: Double = 0.75
-    @Published var adjustments: ImageAdjustments = ImageAdjustments()
-    @Published var originalVideoURL: URL?
-
-    private var renderTicket: Int = 0
-
-    func loadImage(_ image: UIImage) {
-        originalVideoURL = nil
-        originalImage = image
-        fastPreviewImage = FilmFilterEngine.resizeImage(image, maxDimension: 900)
-        filteredImage = image
-        selectedFilter = nil
-        filterIntensity = 0.75
-        adjustments = ImageAdjustments()
-        generateThumbnails(from: image)
-    }
-
-    func loadVideo(_ url: URL) {
-        originalImage = nil
-        fastPreviewImage = nil
-        filteredImage = nil
-        originalVideoURL = url
-        selectedFilter = nil
-        filterIntensity = 0.75
-        adjustments = ImageAdjustments()
-        generateVideoThumbnails(from: url)
-    }
-
-    func selectFilter(_ filter: BuiltInFilter?) {
-        selectedFilter = filter
-        if originalImage != nil {
-            renderImage(fullResolution: true)
-        }
-    }
-
-    func updateIntensity(_ value: Double) {
-        filterIntensity = value
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
-    }
-
-    func updateAdjustments(_ value: ImageAdjustments) {
-        adjustments = value
-        objectWillChange.send()
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
-    }
-
-    func resetAdjustments() {
-        adjustments = ImageAdjustments()
-        objectWillChange.send()
-        if originalImage != nil {
-            renderImage(fullResolution: true)
-        }
-    }
-
-    func finishSliding(isEditing: Bool) {
-        if !isEditing && originalImage != nil {
-            renderImage(fullResolution: true)
-        }
-    }
-
-    func resetFilter() {
-        selectedFilter = nil
-        adjustments = ImageAdjustments()
-        filteredImage = originalImage
-    }
-
-    private func renderImage(fullResolution: Bool) {
-        guard let original = originalImage else { return }
-        if selectedFilter == nil && !adjustments.hasChanges {
-            filteredImage = original
-            return
-        }
-
-        let source = fullResolution ? original : (fastPreviewImage ?? original)
-        let filter = selectedFilter
-        let intensity = filterIntensity
-        let currentAdjustments = adjustments
-
-        renderTicket += 1
-        let currentTicket = renderTicket
-
-        DispatchQueue.global(qos: .userInteractive).async {
-            let result = FilmFilterEngine.renderUIImage(
-                from: source,
-                filter: filter,
-                intensity: intensity,
-                adjustments: currentAdjustments
-            )
-            DispatchQueue.main.async {
-                guard self.renderTicket == currentTicket else { return }
-                self.filteredImage = result ?? self.originalImage
-            }
-        }
-    }
-
-    private func generateThumbnails(from image: UIImage) {
-        let baseThumb = FilmFilterEngine.resizeImage(image, maxDimension: 140)
-        self.originalThumbnail = baseThumb
-        self.filterThumbnails = [:]
-
-        DispatchQueue.global(qos: .utility).async {
-            var generated: [BuiltInFilter: UIImage] = [:]
-            for filter in BuiltInFilter.allCases {
-                if let styled = FilmFilterEngine.renderUIImage(from: baseThumb, filter: filter, intensity: 0.85) {
-                    generated[filter] = styled
-                }
-            }
-            DispatchQueue.main.async {
-                self.filterThumbnails = generated
-            }
-        }
-    }
-
-    private func generateVideoThumbnails(from url: URL) {
-        self.originalThumbnail = nil
-        self.filterThumbnails = [:]
-
-        DispatchQueue.global(qos: .utility).async {
-            let asset = AVURLAsset(url: url)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 160, height: 160)
-
-            guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return }
-            let frame = UIImage(cgImage: cgImage)
-
-            var generated: [BuiltInFilter: UIImage] = [:]
-            for filter in BuiltInFilter.allCases {
-                if let styled = FilmFilterEngine.renderUIImage(from: frame, filter: filter, intensity: 0.85) {
-                    generated[filter] = styled
-                }
-            }
-
-            DispatchQueue.main.async {
-                self.originalThumbnail = frame
-                self.filterThumbnails = generated
-            }
-        }
-    }
-}
-
-// MARK: - Preview View
-struct PreviewView: View {
-    let displayImage: UIImage?
-    @Binding var selectedVideo: URL?
-    let selectedFilter: BuiltInFilter?
-    let filterIntensity: Double
-    let adjustments: ImageAdjustments
-    @Binding var isComparingOriginal: Bool
-
-    var body: some View {
-        ZStack {
-            if let image = displayImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .cornerRadius(12)
-                    .onLongPressGesture(
-                        minimumDuration: 0.1,
-                        maximumDistance: 50,
-                        pressing: { pressing in
-                            isComparingOriginal = pressing
-                        },
-                        perform: {}
-                    )
-            } else if let videoURL = selectedVideo {
-                VideoPreview(
-                    url: videoURL,
-                    selectedFilter: selectedFilter,
-                    filterIntensity: filterIntensity,
-                    adjustments: adjustments
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .cornerRadius(12)
-            } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 56))
-                        .foregroundColor(.gray)
-                    Text("اختر صورة أو فيديو للبدء")
-                        .font(.subheadline)
-                        .foregroundColor(.gray)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white.opacity(0.06))
-        .cornerRadius(14)
-    }
-}
-
-// MARK: - Video Preview (Smooth Playback + Visual Filter Overlay)
-struct VideoPreview: View {
-    let url: URL
-    let selectedFilter: BuiltInFilter?
-    let filterIntensity: Double
-    let adjustments: ImageAdjustments
-
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        ZStack {
-            if let player = player {
-                VideoPlayer(player: player)
-                    .overlay(filterTintOverlay.allowsHitTesting(false))
-                    .onDisappear { player.pause() }
-            } else {
-                ProgressView()
-                    .tint(.white)
-            }
-        }
-        .onAppear {
-            let newPlayer = AVPlayer(url: url)
-            self.player = newPlayer
-            newPlayer.play()
-        }
-        .onChange(of: url) { newURL in
-            player?.pause()
-            let newPlayer = AVPlayer(url: newURL)
-            self.player = newPlayer
-            newPlayer.play()
-        }
-    }
-
-    @ViewBuilder
-    private var filterTintOverlay: some View {
-        if let filter = selectedFilter, filterIntensity > 0.001 {
-            let alpha = min(0.45, filterIntensity * 0.35)
-            switch filter {
-            case .a100:
-                Color.orange.opacity(alpha * 0.45).blendMode(.softLight)
-            case .a110:
-                Color.yellow.opacity(alpha * 0.35).blendMode(.softLight)
-            case .a200:
-                Color.blue.opacity(alpha * 0.5).blendMode(.softLight)
-            }
-        } else if adjustments.hasChanges {
-            Color.white.opacity(min(0.15, abs(adjustments.whites) * 0.12)).blendMode(.softLight)
-        }
-    }
-}
-
-// MARK: - Photo Picker
-struct PhotoPicker: UIViewControllerRepresentable {
-    @Binding var selectedImage: UIImage?
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIViewController(context: Context) -> PHPickerViewController {
-        var config = PHPickerConfiguration()
-        config.filter = .images
-        config.selectionLimit = 1
-        config.preferredAssetRepresentationMode = .current
-
-        let picker = PHPickerViewController(configuration: config)
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
-
-    class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let parent: PhotoPicker
-        init(_ parent: PhotoPicker) { self.parent = parent }
-
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            picker.dismiss(animated: true)
-            guard let provider = results.first?.itemProvider,
-                  provider.canLoadObject(ofClass: UIImage.self) else { return }
-
-            provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
-                guard let image = object as? UIImage else { return }
-                DispatchQueue.main.async {
-                    self?.parent.selectedImage = image
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Video Picker
-struct VideoPicker: UIViewControllerRepresentable {
-    @Binding var selectedVideo: URL?
+// MARK: - Regional Mask Sheet View (تحديد منطقة وتعديلها لحالها)
+struct RegionalMaskSheetView: View {
+    @Binding var regional: RegionalAdjustment
+    let onChange: (RegionalAdjustment) -> Void
+    let onReset: () -> Void
     @Environment(\.dismiss) private var dismiss
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIViewController(context: Context) -> PHPickerViewController {
-        var config = PHPickerConfiguration(photoLibrary: .shared())
-        config.filter = .videos
-        config.selectionLimit = 1
-
-        let picker = PHPickerViewController(configuration: config)
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
-
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        private let parent: VideoPicker
-        init(_ parent: VideoPicker) { self.parent = parent }
-
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            parent.dismiss()
-            guard let provider = results.first?.itemProvider else { return }
-
-            let movieType = UTType.movie.identifier
-            if provider.hasItemConformingToTypeIdentifier(movieType) {
-                provider.loadFileRepresentation(forTypeIdentifier: movieType) { url, _ in
-                    guard let url = url else { return }
-                    let tempURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent(UUID().uuidString)
-                        .appendingPathExtension(url.pathExtension.isEmpty ? "mov" : url.pathExtension)
-                    do {
-                        try? FileManager.default.removeItem(at: tempURL)
-                        try FileManager.default.copyItem(at: url, to: tempURL)
-                        DispatchQueue.main.async {
-                            self.parent.selectedVideo = tempURL
-                        }
-                    } catch {
-                        print("Error copying video: \(error.localizedDescription)")
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Settings View (Cache Only)
-struct SettingsView: View {
-    let activeVideoURL: URL?
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var cacheSizeText = "جاري الحساب..."
-    @State private var showClearedAlert = false
 
     var body: some View {
         NavigationView {
-            List {
-                Section(header: Text("التخزين المؤقت")) {
-                    HStack {
-                        Text("حجم الكاش الحالي")
-                        Spacer()
-                        Text(cacheSizeText)
-                            .foregroundColor(.secondary)
-                    }
+            ScrollView {
+                VStack(spacing: 16) {
+                    Toggle("تفعيل تعديل المنطقة المحددة", isOn: Binding(
+                        get: { regional.isEnabled },
+                        set: { val in
+                            regional.isEnabled = val
+                            onChange(regional)
+                        }
+                    ))
+                    .tint(.orange)
+                    .padding(12)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
 
-                    Button(role: .destructive) {
-                        clearCache()
-                    } label: {
-                        Label("مسح الكاش", systemImage: "trash")
-                    }
+                    Toggle("إظهار خط التحديد على الصورة", isOn: Binding(
+                        get: { regional.showGuide },
+                        set: { val in
+                            regional.showGuide = val
+                            onChange(regional)
+                        }
+                    ))
+                    .tint(.orange)
+                    .padding(12)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                    regionSlider(title: "موقع المنطقة (أعلى/أسفل)", value: $regional.positionY, range: 0.05...0.95)
+                    regionSlider(title: "مساحة المنطقة", value: $regional.span, range: 0.12...0.80)
+                    regionSlider(title: "نعومة الحواف", value: $regional.softness, range: 0.05...0.45)
+
+                    Divider().background(Color.white.opacity(0.15))
+
+                    regionSlider(title: "الحدة للمنطقة", value: $regional.sharpness, range: -1...1)
+                    regionSlider(title: "الإضاءة للمنطقة", value: $regional.brightness, range: -1...1)
+                    regionSlider(title: "التباين للمنطقة", value: $regional.contrast, range: -1...1)
+                    regionSlider(title: "التشبع للمنطقة", value: $regional.saturation, range: -1...1)
+                    regionSlider(title: "الحرارة للمنطقة", value: $regional.temperature, range: -1...1)
                 }
-
-                Section {
-                    HStack {
-                        Spacer()
-                        Text("صُنع بحُب احمد السهلي")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                        Spacer()
-                    }
-                }
+                .padding(16)
             }
-            .navigationTitle(AWStrings.settings.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("تم") { dismiss() }
-                }
-            }
-            .onAppear {
-                refreshCacheSize()
-            }
-            .alert("مسح الكاش", isPresented: $showClearedAlert) {
-                Button("موافق", role: .cancel) { }
-            } message: {
-                Text("تم مسح الملفات المؤقتة بنجاح.")
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func refreshCacheSize() {
-        let tempDir = FileManager.default.temporaryDirectory
-        let totalBytes = (try? FileManager.default.contentsOfDirectory(
-            at: tempDir,
-            includingPropertiesForKeys: [.fileSizeKey]
-        ))?.reduce(Int64(0)) { sum, fileURL in
-            let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            return sum + Int64(size)
-        } ?? 0
-
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        cacheSizeText = formatter.string(fromByteCount: totalBytes)
-    }
-
-    private func clearCache() {
-        let tempDir = FileManager.default.temporaryDirectory
-        if let files = try? FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil) {
-            for file in files {
-                if file == activeVideoURL { continue }
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
-        refreshCacheSize()
-        showClearedAlert = true
-    }
-}
+            .background(Color(white: 0.11).ignoresSafeArea())
+            .navigationTitle("تحديد منطقة")
+            .navigationBarTitleDisplay
