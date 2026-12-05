@@ -27,45 +27,45 @@ final class AWMediaEngine {
         var img = image
         switch presetId {
         case "a100":
-            if let cc = CIFilter.colorControls() {
-                cc.inputImage = img
-                cc.saturation = 0.92
-                cc.contrast = 1.08
-                cc.brightness = 0.01
-                img = cc.outputImage ?? img
-            }
-            if let temp = CIFilter.temperatureAndTint() {
-                temp.inputImage = img
-                temp.neutral = CIVector(x: 6850, y: 220)
-                img = temp.outputImage ?? img
-            }
+            let cc = CIFilter.colorControls()
+            cc.inputImage = img
+            cc.saturation = 0.92
+            cc.contrast = 1.08
+            cc.brightness = 0.01
+            img = cc.outputImage ?? img
+
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = img
+            temp.neutral = CIVector(x: 6850, y: 220)
+            img = temp.outputImage ?? img
+
         case "a110":
-            if let cc = CIFilter.colorControls() {
-                cc.inputImage = img
-                cc.saturation = 0.86
-                cc.contrast = 1.03
-                cc.brightness = 0.02
-                img = cc.outputImage ?? img
-            }
-            if let temp = CIFilter.temperatureAndTint() {
-                temp.inputImage = img
-                temp.neutral = CIVector(x: 6350, y: 120)
-                img = temp.outputImage ?? img
-            }
+            let cc = CIFilter.colorControls()
+            cc.inputImage = img
+            cc.saturation = 0.86
+            cc.contrast = 1.03
+            cc.brightness = 0.02
+            img = cc.outputImage ?? img
+
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = img
+            temp.neutral = CIVector(x: 6350, y: 120)
+            img = temp.outputImage ?? img
+
         case "a200":
-            if let cc = CIFilter.colorControls() {
-                cc.inputImage = img
-                cc.saturation = 0.88
-                cc.contrast = 1.12
-                img = cc.outputImage ?? img
-            }
+            let cc = CIFilter.colorControls()
+            cc.inputImage = img
+            cc.saturation = 0.88
+            cc.contrast = 1.12
+            img = cc.outputImage ?? img
+
         case "a210":
-            if let tone = CIFilter.highlightShadowAdjust() {
-                tone.inputImage = img
-                tone.highlightAmount = 0.82
-                tone.shadowAmount = 0.16
-                img = tone.outputImage ?? img
-            }
+            let tone = CIFilter.highlightShadowAdjust()
+            tone.inputImage = img
+            tone.highlightAmount = 0.82
+            tone.shadowAmount = 0.16
+            img = tone.outputImage ?? img
+
         default:
             break
         }
@@ -84,38 +84,34 @@ final class AWMediaEngine {
         var img = image
 
         if abs(brightness) > 0.001 || abs(contrast) > 0.001 {
-            if let cc = CIFilter.colorControls() {
-                cc.inputImage = img
-                cc.brightness = Float(brightness * 0.25)
-                cc.contrast = Float(1.0 + contrast * 0.6)
-                img = cc.outputImage ?? img
-            }
+            let cc = CIFilter.colorControls()
+            cc.inputImage = img
+            cc.brightness = Float(brightness * 0.25)
+            cc.contrast = Float(1.0 + contrast * 0.6)
+            img = cc.outputImage ?? img
         }
 
         if abs(highlights) > 0.001 || abs(shadows) > 0.001 {
-            if let hs = CIFilter.highlightShadowAdjust() {
-                hs.inputImage = img
-                hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 - highlights * 0.5)))
-                hs.shadowAmount = Float(max(0.0, min(1.5, shadows * 0.7)))
-                img = hs.outputImage ?? img
-            }
+            let hs = CIFilter.highlightShadowAdjust()
+            hs.inputImage = img
+            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 - highlights * 0.5)))
+            hs.shadowAmount = Float(max(0.0, min(1.5, shadows * 0.7)))
+            img = hs.outputImage ?? img
         }
 
         if abs(clarity) > 0.001 {
-            if let unsharp = CIFilter.unsharpMask() {
-                unsharp.inputImage = img
-                unsharp.radius = 8.0
-                unsharp.intensity = Float(max(0.0, clarity * 1.1))
-                img = unsharp.outputImage ?? img
-            }
+            let unsharp = CIFilter.unsharpMask()
+            unsharp.inputImage = img
+            unsharp.radius = 8.0
+            unsharp.intensity = Float(max(0.0, clarity * 1.1))
+            img = unsharp.outputImage ?? img
         }
 
         if sharpness > 0.001 {
-            if let sharp = CIFilter.sharpenLuminance() {
-                sharp.inputImage = img
-                sharp.sharpness = Float(sharpness * 1.4)
-                img = sharp.outputImage ?? img
-            }
+            let sharp = CIFilter.sharpenLuminance()
+            sharp.inputImage = img
+            sharp.sharpness = Float(sharpness * 1.4)
+            img = sharp.outputImage ?? img
         }
 
         return img
