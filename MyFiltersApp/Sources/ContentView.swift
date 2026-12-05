@@ -7,33 +7,99 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
 
+// MARK: - Adjustments Model
+struct ImageAdjustments: Equatable {
+    var whites: Double = 0.0
+    var blacks: Double = 0.0
+    var saturation: Double = 0.0
+    var vibrance: Double = 0.0
+    var temperature: Double = 0.0
+
+    var hasChanges: Bool {
+        abs(whites) > 0.001 ||
+        abs(blacks) > 0.001 ||
+        abs(saturation) > 0.001 ||
+        abs(vibrance) > 0.001 ||
+        abs(temperature) > 0.001
+    }
+}
+
 // MARK: - Film Filter Engine (Fast Preview + Full Export)
 enum FilmFilterEngine {
     static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
-    static func apply(to source: CIImage, filter: BuiltInFilter, intensity: Double) -> CIImage {
+    static func apply(
+        to source: CIImage,
+        filter: BuiltInFilter?,
+        intensity: Double,
+        adjustments: ImageAdjustments = ImageAdjustments()
+    ) -> CIImage {
         let clampedIntensity = max(0.0, min(1.0, intensity))
-        guard clampedIntensity > 0.001 else { return source }
-
         let extent = source.extent
-        let working = source.clampedToExtent()
-        let styled: CIImage
+        var current = source.clampedToExtent()
 
-        switch filter {
-        case .a100:
-            styled = applyWarmFilm(to: working)
-        case .a110:
-            styled = applyBalancedCinema(to: working)
-        case .a200:
-            styled = applyMoodyCool(to: working)
+        if let filter = filter, clampedIntensity > 0.001 {
+            let styled: CIImage
+            switch filter {
+            case .a100:
+                styled = applyWarmFilm(to: current)
+            case .a110:
+                styled = applyBalancedCinema(to: current)
+            case .a200:
+                styled = applyMoodyCool(to: current)
+            }
+
+            let dissolve = CIFilter.dissolveTransition()
+            dissolve.inputImage = current
+            dissolve.targetImage = styled
+            dissolve.time = Float(clampedIntensity)
+            current = dissolve.outputImage ?? styled
         }
 
-        let dissolve = CIFilter.dissolveTransition()
-        dissolve.inputImage = working
-        dissolve.targetImage = styled
-        dissolve.time = Float(clampedIntensity)
+        current = applyAdjustments(to: current, adjustments: adjustments)
+        return current.cropped(to: extent)
+    }
 
-        return (dissolve.outputImage ?? styled).cropped(to: extent)
+    private static func applyAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
+        var current = image
+
+        if abs(adjustments.temperature) > 0.001 {
+            let temp = CIFilter.temperatureAndTint()
+            temp.inputImage = current
+            let kelvin = 6500.0 + (adjustments.temperature * 2200.0)
+            temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
+            temp.targetNeutral = CIVector(x: 6500, y: 0)
+            current = temp.outputImage ?? current
+        }
+
+        if abs(adjustments.saturation) > 0.001 {
+            let color = CIFilter.colorControls()
+            color.inputImage = current
+            color.saturation = Float(max(0.0, 1.0 + adjustments.saturation * 0.9))
+            current = color.outputImage ?? current
+        }
+
+        if abs(adjustments.vibrance) > 0.001 {
+            let vib = CIFilter.vibrance()
+            vib.inputImage = current
+            vib.amount = Float(adjustments.vibrance * 1.2)
+            current = vib.outputImage ?? current
+        }
+
+        if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
+            let curve = CIFilter.toneCurve()
+            curve.inputImage = current
+            let blackY = CGFloat(max(0.0, min(0.25, adjustments.blacks * 0.12)))
+            let whiteY = CGFloat(max(0.75, min(1.0, 1.0 + adjustments.whites * 0.12)))
+            curve.point0 = CGPoint(x: 0.0, y: blackY)
+            curve.point1 = CGPoint(x: 0.25, y: 0.25)
+            curve.point2 = CGPoint(x: 0.50, y: 0.50)
+            curve.point3 = CGPoint(x: 0.75, y: 0.75)
+            curve.point4 = CGPoint(x: 1.0, y: whiteY)
+            current = curve.outputImage ?? current
+        }
+
+        return current
     }
 
     private static func applyWarmFilm(to image: CIImage) -> CIImage {
@@ -145,17 +211,28 @@ enum FilmFilterEngine {
         return current
     }
 
-    static func renderUIImage(from source: UIImage, filter: BuiltInFilter, intensity: Double) -> UIImage? {
+    static func renderUIImage(
+        from source: UIImage,
+        filter: BuiltInFilter?,
+        intensity: Double,
+        adjustments: ImageAdjustments = ImageAdjustments()
+    ) -> UIImage? {
         guard let ciImage = CIImage(image: source) else { return nil }
-        let output = apply(to: ciImage, filter: filter, intensity: intensity)
+        let output = apply(to: ciImage, filter: filter, intensity: intensity, adjustments: adjustments)
         guard let cgImage = ciContext.createCGImage(output, from: output.extent) else { return nil }
         return UIImage(cgImage: cgImage, scale: source.scale, orientation: source.imageOrientation)
     }
 
-    static func makeVideoComposition(for asset: AVAsset, filter: BuiltInFilter?, intensity: Double) -> AVVideoComposition? {
-        guard let filter = filter, intensity > 0.001 else { return nil }
+    static func makeVideoComposition(
+        for asset: AVAsset,
+        filter: BuiltInFilter?,
+        intensity: Double,
+        adjustments: ImageAdjustments = ImageAdjustments()
+    ) -> AVVideoComposition? {
+        let hasFilter = filter != nil && intensity > 0.001
+        guard hasFilter || adjustments.hasChanges else { return nil }
         return AVMutableVideoComposition(asset: asset) { request in
-            let output = apply(to: request.sourceImage, filter: filter, intensity: intensity)
+            let output = apply(to: request.sourceImage, filter: filter, intensity: intensity, adjustments: adjustments)
             request.finish(with: output, context: ciContext)
         }
     }
@@ -182,6 +259,7 @@ struct ContentView: View {
     @State private var isShowingPhotoPicker = false
     @State private var isShowingVideoPicker = false
     @State private var showSettings = false
+    @State private var showAdjustmentsSheet = false
     @State private var isComparingOriginal = false
 
     @State private var isSaving = false
@@ -219,10 +297,11 @@ struct ContentView: View {
                             selectedVideo: $selectedVideo,
                             selectedFilter: filterManager.selectedFilter,
                             filterIntensity: filterManager.filterIntensity,
+                            adjustments: filterManager.adjustments,
                             isComparingOriginal: $isComparingOriginal
                         )
 
-                        if selectedImage != nil && filterManager.selectedFilter != nil {
+                        if selectedImage != nil && (filterManager.selectedFilter != nil || filterManager.adjustments.hasChanges) {
                             Text(isComparingOriginal ? "الأصلية" : "اضغط مطوّلاً للمقارنة")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundColor(.white)
@@ -268,6 +347,20 @@ struct ContentView: View {
                 SettingsView(activeVideoURL: selectedVideo)
                     .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
             }
+            .sheet(isPresented: $showAdjustmentsSheet) {
+                AdjustmentsSheetView(
+                    adjustments: $filterManager.adjustments,
+                    onChange: { value in
+                        filterManager.updateAdjustments(value)
+                    },
+                    onReset: {
+                        filterManager.resetAdjustments()
+                    }
+                )
+                .environment(\.layoutDirection, .leftToRight)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .alert(AWStrings.save.rawValue, isPresented: $showSaveAlert) {
                 Button("موافق", role: .cancel) { }
             } message: {
@@ -298,7 +391,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.gray)
-                .disabled(filterManager.selectedFilter == nil)
+                .disabled(filterManager.selectedFilter == nil && !filterManager.adjustments.hasChanges)
 
                 Button(AWStrings.selectImage.rawValue) {
                     isShowingPhotoPicker = true
@@ -335,6 +428,16 @@ struct ContentView: View {
 
     private var bottomFilterPanel: some View {
         VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Capsule()
+                    .fill(Color.white.opacity(0.35))
+                    .frame(width: 36, height: 4)
+                Text("اسحب للأعلى للتعديلات")
+                    .font(.caption2)
+                    .foregroundColor(.gray)
+            }
+            .padding(.top, 6)
+
             if filterManager.selectedFilter != nil && hasMedia {
                 HStack(spacing: 10) {
                     Text("الشدة")
@@ -362,7 +465,6 @@ struct ContentView: View {
                         .frame(width: 38, alignment: .trailing)
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 8)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -392,6 +494,15 @@ struct ContentView: View {
         .frame(maxWidth: .infinity)
         .background(Color.white.opacity(0.08))
         .cornerRadius(14)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
+                .onEnded { value in
+                    if value.translation.height < -30 && abs(value.translation.height) > abs(value.translation.width) {
+                        showAdjustmentsSheet = true
+                    }
+                }
+        )
     }
 
     private func saveCurrentMedia() {
@@ -466,8 +577,10 @@ struct ContentView: View {
         isSaving = true
         let activeFilter = filterManager.selectedFilter
         let intensity = filterManager.filterIntensity
+        let currentAdjustments = filterManager.adjustments
 
-        guard let filter = activeFilter, intensity > 0.001 else {
+        let hasFilter = activeFilter != nil && intensity > 0.001
+        guard hasFilter || currentAdjustments.hasChanges else {
             PHPhotoLibrary.shared().performChanges({
                 PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
             }) { success, error in
@@ -491,8 +604,9 @@ struct ContentView: View {
         exportSession.shouldOptimizeForNetworkUse = true
         exportSession.videoComposition = FilmFilterEngine.makeVideoComposition(
             for: asset,
-            filter: filter,
-            intensity: intensity
+            filter: activeFilter,
+            intensity: intensity,
+            adjustments: currentAdjustments
         )
 
         exportSession.exportAsynchronously {
@@ -508,6 +622,72 @@ struct ContentView: View {
                 try? FileManager.default.removeItem(at: outputURL)
                 completion("تعذر تصدير الفيديو: \(exportSession.error?.localizedDescription ?? "خطأ غير معروف")")
             }
+        }
+    }
+}
+
+// MARK: - Adjustments Sheet View
+struct AdjustmentsSheetView: View {
+    @Binding var adjustments: ImageAdjustments
+    let onChange: (ImageAdjustments) -> Void
+    let onReset: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 18) {
+                    adjustmentSlider(title: "Whites", value: $adjustments.whites)
+                    adjustmentSlider(title: "Blacks", value: $adjustments.blacks)
+                    adjustmentSlider(title: "Saturation", value: $adjustments.saturation)
+                    adjustmentSlider(title: "Vibrance", value: $adjustments.vibrance)
+                    adjustmentSlider(title: "Temperature", value: $adjustments.temperature)
+                }
+                .padding(16)
+            }
+            .background(Color(white: 0.11).ignoresSafeArea())
+            .navigationTitle("التعديلات")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("إعادة") {
+                        onReset()
+                    }
+                    .foregroundColor(.orange)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("تم") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func adjustmentSlider(title: String, value: Binding<Double>) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                Spacer()
+                Text("\(Int(round(value.wrappedValue * 100)))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            Slider(
+                value: Binding(
+                    get: { value.wrappedValue },
+                    set: { newVal in
+                        value.wrappedValue = newVal
+                        onChange(adjustments)
+                    }
+                ),
+                in: -1...1,
+                step: 0.01
+            )
+            .tint(.white)
         }
     }
 }
@@ -563,6 +743,7 @@ class FilterManager: ObservableObject {
 
     @Published var selectedFilter: BuiltInFilter? = nil
     @Published var filterIntensity: Double = 0.75
+    @Published var adjustments: ImageAdjustments = ImageAdjustments()
     @Published var originalVideoURL: URL?
 
     private var renderTicket: Int = 0
@@ -574,6 +755,7 @@ class FilterManager: ObservableObject {
         filteredImage = image
         selectedFilter = nil
         filterIntensity = 0.75
+        adjustments = ImageAdjustments()
         generateThumbnails(from: image)
     }
 
@@ -584,6 +766,7 @@ class FilterManager: ObservableObject {
         originalVideoURL = url
         selectedFilter = nil
         filterIntensity = 0.75
+        adjustments = ImageAdjustments()
         generateVideoThumbnails(from: url)
     }
 
@@ -596,37 +779,59 @@ class FilterManager: ObservableObject {
 
     func updateIntensity(_ value: Double) {
         filterIntensity = value
-        if originalImage != nil && selectedFilter != nil {
+        if originalImage != nil {
             renderImage(fullResolution: false)
         }
     }
 
+    func updateAdjustments(_ value: ImageAdjustments) {
+        adjustments = value
+        if originalImage != nil {
+            renderImage(fullResolution: false)
+        }
+    }
+
+    func resetAdjustments() {
+        adjustments = ImageAdjustments()
+        if originalImage != nil {
+            renderImage(fullResolution: true)
+        }
+    }
+
     func finishSliding(isEditing: Bool) {
-        if !isEditing && originalImage != nil && selectedFilter != nil {
+        if !isEditing && originalImage != nil {
             renderImage(fullResolution: true)
         }
     }
 
     func resetFilter() {
         selectedFilter = nil
+        adjustments = ImageAdjustments()
         filteredImage = originalImage
     }
 
     private func renderImage(fullResolution: Bool) {
-        guard let filter = selectedFilter else {
-            filteredImage = originalImage
+        guard let original = originalImage else { return }
+        if selectedFilter == nil && !adjustments.hasChanges {
+            filteredImage = original
             return
         }
 
-        let source = fullResolution ? originalImage : (fastPreviewImage ?? originalImage)
-        guard let targetSource = source else { return }
-
+        let source = fullResolution ? original : (fastPreviewImage ?? original)
+        let filter = selectedFilter
         let intensity = filterIntensity
+        let currentAdjustments = adjustments
+
         renderTicket += 1
         let currentTicket = renderTicket
 
         DispatchQueue.global(qos: .userInteractive).async {
-            let result = FilmFilterEngine.renderUIImage(from: targetSource, filter: filter, intensity: intensity)
+            let result = FilmFilterEngine.renderUIImage(
+                from: source,
+                filter: filter,
+                intensity: intensity,
+                adjustments: currentAdjustments
+            )
             DispatchQueue.main.async {
                 guard self.renderTicket == currentTicket else { return }
                 self.filteredImage = result ?? self.originalImage
@@ -686,6 +891,7 @@ struct PreviewView: View {
     @Binding var selectedVideo: URL?
     let selectedFilter: BuiltInFilter?
     let filterIntensity: Double
+    let adjustments: ImageAdjustments
     @Binding var isComparingOriginal: Bool
 
     var body: some View {
@@ -708,7 +914,8 @@ struct PreviewView: View {
                 VideoPreview(
                     url: videoURL,
                     selectedFilter: selectedFilter,
-                    filterIntensity: filterIntensity
+                    filterIntensity: filterIntensity,
+                    adjustments: adjustments
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .cornerRadius(12)
@@ -735,6 +942,7 @@ struct VideoPreview: View {
     let url: URL
     let selectedFilter: BuiltInFilter?
     let filterIntensity: Double
+    let adjustments: ImageAdjustments
 
     @State private var player: AVPlayer?
 
@@ -774,6 +982,8 @@ struct VideoPreview: View {
             case .a200:
                 Color.blue.opacity(alpha * 0.5).blendMode(.softLight)
             }
+        } else if adjustments.hasChanges {
+            Color.white.opacity(min(0.15, abs(adjustments.whites) * 0.12)).blendMode(.softLight)
         }
     }
 }
