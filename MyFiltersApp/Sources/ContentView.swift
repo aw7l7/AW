@@ -38,7 +38,7 @@ struct ContentView: View {
                         .padding(.top, 8)
 
                     // MARK: - Image/Video Preview
-                    PreviewView(selectedImage: $selectedImage, selectedVideo:$selectedVideo)
+                    PreviewView(selectedImage: $selectedImage, selectedVideo: $selectedVideo)
                         .frame(maxHeight: 420)
                         .padding()
 
@@ -57,7 +57,7 @@ struct ContentView: View {
                     Text(AWStrings.chooseComparisonMode.rawValue)
                 }
                 .sheet(isPresented: $isShowingPhotoPicker) {
-                    PhotoPicker(selectedImage: $selectedImage, originalImage:$filterManager.originalImage)
+                    PhotoPicker(selectedImage: $selectedImage, originalImage: $filterManager.originalImage)
                 }
                 .sheet(isPresented: $isShowingCamera) {
                     CameraView(selectedImage: $selectedImage)
@@ -438,4 +438,91 @@ struct CameraView: UIViewControllerRepresentable {
         }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let editedImage = info[.
+            if let editedImage = info[.editedImage] as? UIImage {
+                parent.selectedImage = editedImage
+            } else if let originalImage = info[.originalImage] as? UIImage {
+                parent.selectedImage = originalImage
+            }
+            picker.dismiss(animated: true)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            picker.dismiss(animated: true)
+        }
+    }
+}
+
+// MARK: - Settings View
+struct SettingsView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var filterManager: FilterManager
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 20) {
+                Text(AWStrings.settings.rawValue)
+                    .font(.title)
+                    .foregroundColor(.white)
+                    .padding()
+
+                // Filter intensity slider
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("0%")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Slider(value: $filterManager.filterIntensity, in: 0...1, step: 0.01)
+                            .accentColor(.yellow)
+                        Text("100%")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Text("\(Int(filterManager.filterIntensity * 100))%")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                }
+
+                // Preset filters section
+                VStack(spacing: 12) {
+                    Text("الفلاتر المحفوظة")
+                        .font(.headline)
+                        .foregroundColor(.white)
+
+                    HStack(spacing: 8) {
+                        ForEach(BuiltInFilter.allCases) { filter in
+                            Button(action: {
+                                filterManager.applyFilter(filter)
+                            }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "\(filter.rawValue.lowercased()).circle")
+                                        .foregroundColor(.white)
+                                    Text(filter.arabic)
+                                        .font(.subheadline)
+                                        .foregroundColor(.white)
+                                }
+                                .padding(12)
+                                .background(filterManager.appliedFilters.contains(filter) ? Color.blue : Color.gray.opacity(0.3))
+                                .cornerRadius(10)
+                            }
+                        }
+                    }
+                }
+
+                Spacer()
+
+                // Bottom signature
+                HStack {
+                    Spacer()
+                    Text("صُنع بحُب احمد السهلي")
+                        .font(.footnote)
+                        .foregroundColor(.gray)
+                }
+                .padding()
+            }
+            .background(Color.black.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}
