@@ -69,6 +69,23 @@ workflows:
               file_refs.append((fr, rpath, ftype))
               res_build_files.append((bf, fr, os.path.basename(rpath)))
 
+          if info_plist_path:
+              info_part = f'INFOPLIST_FILE = "{info_plist_path}"; GENERATE_INFOPLIST_FILE = NO; '
+          else:
+              info_part = 'GENERATE_INFOPLIST_FILE = YES; '
+
+          app_settings = (
+              "{ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; "
+              'CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; CODE_SIGNING_IDENTITY = ""; '
+              + info_part
+              + 'IPHONEOS_DEPLOYMENT_TARGET = 16.0; '
+              'PRODUCT_BUNDLE_IDENTIFIER = com.myfiltersapp.aw; '
+              'PRODUCT_NAME = "$(TARGET_NAME)"; '
+              'SDKROOT = iphoneos; SWIFT_VERSION = 5.7; TARGETED_DEVICE_FAMILY = "1,2";}'
+          )
+
+          all_group_children = [products_group] + [fr for fr, _, _ in file_refs]
+
           pbx = [
               "// !$*UTF8*$!",
               "{",
@@ -77,38 +94,55 @@ workflows:
               "\t};",
               "\tobjectVersion = 56;",
               "\tobjects = {",
-              f"\t\t{app_ref} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AW.app; sourceTree = BUILT_PRODUCTS_DIR; }};",
+              f'\t\t{app_ref} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AW.app; sourceTree = BUILT_PRODUCTS_DIR; }};',
           ]
           for fr, path, ftype in file_refs:
-              pbx.append(f"\t\t{fr} = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = \"{path}\"; sourceTree = \"<group>\"; }};")
+              pbx.append(f'\t\t{fr} = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = "{path}"; sourceTree = "<group>"; }};')
           for bf, fr, name in build_files:
               pbx.append(f"\t\t{bf} = {{isa = PBXBuildFile; fileRef = {fr}; }};")
           for bf, fr, name in res_build_files:
               pbx.append(f"\t\t{bf} = {{isa = PBXBuildFile; fileRef = {fr}; }};")
 
-          all_group_children = [products_group] + [fr for fr, _, _ in file_refs]
-
-          if info_plist_path:
-              info_setting = f"INFOPLIST_FILE = \"{info_plist_path}\"; GENERATE_INFOPLIST_FILE = NO; "
-          else:
-              info_setting = "GENERATE_INFOPLIST_FILE = YES; "
-
-          base_build_settings = (
-              "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; "
-              "CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; CODE_SIGNING_IDENTITY = \"\"; "
-              f"{info_setting}"
-              "IPHONEOS_DEPLOYMENT_TARGET = 16.0; "
-              "PRODUCT_BUNDLE_IDENTIFIER = com.myfiltersapp.aw; "
-              "PRODUCT_NAME = \"$(TARGET_NAME)\"; "
-              "SDKROOT = iphoneos; SWIFT_VERSION = 5.7; TARGETED_DEVICE_FAMILY = \"1,2\";"
-          )
-
           pbx += [
               f"\t\t{frameworks_phase} = {{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; }};",
-              f"\t\t{main_group} = {{isa = PBXGroup; children = (" + ", ".join(all_group_children) + ("," if all_group_children else "") + f"); sourceTree = \"<group>\"; }};",
-              f"\t\t{products_group} = {{isa = PBXGroup; children = ({app_ref}, ); name = Products; sourceTree = \"<group>\"; }};",
-              f"\t\t{project_id} = {{isa = PBXProject; attributes = {{LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {{{target_id} = {{CreatedOnToolsVersion = 16.0; }}; }}; }}; buildConfigurationList = {proj_cfg_list}; compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {main_group}; productRefGroup = {products_group}; projectDirPath = \"\"; projectRoot = \"\"; targets = ({target_id}, ); }};",
-              f"\t\t{target_id} = {{isa = PBXNativeTarget; buildConfigurationList = {target_cfg_list}; buildPhases = ({sources_phase}, {frameworks_phase}, {resources_phase}); buildRules = (); dependencies = (); name = AW; productName = AW; productReference = {app_ref}; productType = \"com.apple.product-type.application\"; }};",
-              f"\t\t{resources_phase} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (" + ", ".join(f"{bf} /* {name} */" for bf, _, name in res_build_files) + ("," if res_build_files else "") + f"); runOnlyForDeploymentPostprocessing = 0; }};",
-              f"\t\t{sources_phase} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (" + ", ".join(f"{bf} /* {name} */" for bf, _, name in build_files) + ("," if build_files else "") + f"); runOnlyForDeploymentPostprocessing = 0; }};",
-              f"\t\t{debug_cfg} = {{isa = XCBuildConfiguration; buildSettings = {{{base_build_settings}}}; name = Debug; }};
+              f'\t\t{main_group} = {{isa = PBXGroup; children = ({", ".join(all_group_children)}, ); sourceTree = "<group>"; }};',
+              f'\t\t{products_group} = {{isa = PBXGroup; children = ({app_ref}, ); name = Products; sourceTree = "<group>"; }};',
+              f'\t\t{project_id} = {{isa = PBXProject; attributes = {{LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {{{target_id} = {{CreatedOnToolsVersion = 16.0; }}; }}; }}; buildConfigurationList = {proj_cfg_list}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {main_group}; productRefGroup = {products_group}; projectDirPath = ""; projectRoot = ""; targets = ({target_id}, ); }};',
+              f'\t\t{target_id} = {{isa = PBXNativeTarget; buildConfigurationList = {target_cfg_list}; buildPhases = ({sources_phase}, {frameworks_phase}, {resources_phase}); buildRules = (); dependencies = (); name = AW; productName = AW; productReference = {app_ref}; productType = "com.apple.product-type.application"; }};',
+              f"\t\t{resources_phase} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({', '.join(f'{bf} /* {name} */' for bf, _, name in res_build_files)}, ); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{sources_phase} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({', '.join(f'{bf} /* {name} */' for bf, _, name in build_files)}, ); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{debug_cfg} = {{isa = XCBuildConfiguration; buildSettings = {app_settings}; name = Debug; }};",
+              f"\t\t{release_cfg} = {{isa = XCBuildConfiguration; buildSettings = {app_settings}; name = Release; }};",
+              f"\t\t{proj_debug} = {{isa = XCBuildConfiguration; buildSettings = {{ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.7; }}; name = Debug; }};",
+              f"\t\t{proj_release} = {{isa = XCBuildConfiguration; buildSettings = {{ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.7; }}; name = Release; }};",
+              f"\t\t{proj_cfg_list} = {{isa = XCConfigurationList; buildConfigurations = ({proj_debug}, {proj_release}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};",
+              f"\t\t{target_cfg_list} = {{isa = XCConfigurationList; buildConfigurations = ({debug_cfg}, {release_cfg}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};",
+              "\t};",
+              f"\trootObject = {project_id};",
+              "}",
+          ]
+
+          with open(os.path.join(proj_dir, "project.pbxproj"), "w", encoding="utf-8") as f:
+              f.write("\n".join(pbx) + "\n")
+          print(f"Generated AW.xcodeproj with {len(swift_files)} Swift files and {len(resource_paths)} resources.")
+          PY
+      - name: Build Unsigned IPA
+        script: |
+          set -e
+          XCODEPROJ=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
+          SCHEME=$(xcodebuild -list -json -project "$XCODEPROJ" | python3 -c "import sys, json; d=json.load(sys.stdin)['project']; print(d.get('schemes', [d['targets'][0]])[0])")
+          xcodebuild archive \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -archivePath build/AW.xcarchive \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY=""
+          mkdir -p build/ipa/Payload
+          cp -r build/AW.xcarchive/Products/Applications/*.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../AW.ipa Payload
+    artifacts:
+      - build/AW.ipa
