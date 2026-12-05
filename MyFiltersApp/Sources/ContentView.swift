@@ -108,14 +108,4 @@ enum FilmFilterEngine {
             let color = CIFilter.colorControls()
             color.inputImage = current
             color.saturation = Float(max(0.0, min(2.2, 1.0 + adjustments.saturation * 1.1)))
-            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.08)
-            let contrastShift = 1.0 + (adjustments.whites * 0.18) - (adjustments.blacks * 0.18)
-            color.brightness = Float(max(-0.5, min(0.5, brightnessShift)))
-            color.contrast = Float(max(0.4, min(1.8, contrastShift)))
-            current = color.outputImage ?? current
-        }
-
-        if abs(adjustments.vibrance) > 0.001 {
-            let vib = CIFilter.vibrance()
-            vib.inputImage = current
-            vib.amount = Float(max(-1.5, min(1.5, adjustments.vibrance
+            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.
