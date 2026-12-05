@@ -42,9 +42,8 @@ workflows:
           for candidate in [
               "MyFiltersApp/Assets.xcassets",
               "MyFiltersApp/Resources",
-              "MyFiltersApp/ArabicLocalizedStrings.swift",
           ]:
-              if os.path.exists(candidate) and not candidate.endswith(".swift"):
+              if os.path.exists(candidate):
                   resource_paths.append(candidate)
 
           info_plist_candidates = [
@@ -60,7 +59,7 @@ workflows:
               fr = gid()
               bf = gid()
               file_refs.append((fr, path, "sourcecode.swift"))
-              build_files.append((bf, fr, os.path.basename(path), "source"))
+              build_files.append((bf, fr, os.path.basename(path)))
 
           res_build_files = []
           for rpath in resource_paths:
@@ -78,4 +77,38 @@ workflows:
               "\t};",
               "\tobjectVersion = 56;",
               "\tobjects = {",
-              f"\t\t{app_ref} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AW.app
+              f"\t\t{app_ref} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AW.app; sourceTree = BUILT_PRODUCTS_DIR; }};",
+          ]
+          for fr, path, ftype in file_refs:
+              pbx.append(f"\t\t{fr} = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = \"{path}\"; sourceTree = \"<group>\"; }};")
+          for bf, fr, name in build_files:
+              pbx.append(f"\t\t{bf} = {{isa = PBXBuildFile; fileRef = {fr}; }};")
+          for bf, fr, name in res_build_files:
+              pbx.append(f"\t\t{bf} = {{isa = PBXBuildFile; fileRef = {fr}; }};")
+
+          all_group_children = [products_group] + [fr for fr, _, _ in file_refs]
+
+          if info_plist_path:
+              info_setting = f"INFOPLIST_FILE = \"{info_plist_path}\"; GENERATE_INFOPLIST_FILE = NO; "
+          else:
+              info_setting = "GENERATE_INFOPLIST_FILE = YES; "
+
+          base_build_settings = (
+              "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; "
+              "CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; CODE_SIGNING_IDENTITY = \"\"; "
+              f"{info_setting}"
+              "IPHONEOS_DEPLOYMENT_TARGET = 16.0; "
+              "PRODUCT_BUNDLE_IDENTIFIER = com.myfiltersapp.aw; "
+              "PRODUCT_NAME = \"$(TARGET_NAME)\"; "
+              "SDKROOT = iphoneos; SWIFT_VERSION = 5.7; TARGETED_DEVICE_FAMILY = \"1,2\";"
+          )
+
+          pbx += [
+              f"\t\t{frameworks_phase} = {{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{main_group} = {{isa = PBXGroup; children = (" + ", ".join(all_group_children) + ("," if all_group_children else "") + f"); sourceTree = \"<group>\"; }};",
+              f"\t\t{products_group} = {{isa = PBXGroup; children = ({app_ref}, ); name = Products; sourceTree = \"<group>\"; }};",
+              f"\t\t{project_id} = {{isa = PBXProject; attributes = {{LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {{{target_id} = {{CreatedOnToolsVersion = 16.0; }}; }}; }}; buildConfigurationList = {proj_cfg_list}; compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {main_group}; productRefGroup = {products_group}; projectDirPath = \"\"; projectRoot = \"\"; targets = ({target_id}, ); }};",
+              f"\t\t{target_id} = {{isa = PBXNativeTarget; buildConfigurationList = {target_cfg_list}; buildPhases = ({sources_phase}, {frameworks_phase}, {resources_phase}); buildRules = (); dependencies = (); name = AW; productName = AW; productReference = {app_ref}; productType = \"com.apple.product-type.application\"; }};",
+              f"\t\t{resources_phase} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (" + ", ".join(f"{bf} /* {name} */" for bf, _, name in res_build_files) + ("," if res_build_files else "") + f"); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{sources_phase} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (" + ", ".join(f"{bf} /* {name} */" for bf, _, name in build_files) + ("," if build_files else "") + f"); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{debug_cfg} = {{isa = XCBuildConfiguration; buildSettings = {{{base_build_settings}}}; name = Debug; }};
