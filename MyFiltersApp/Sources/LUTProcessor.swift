@@ -9,10 +9,6 @@ private class CubeLUTFilter: CIFilter {
 
     @objc var intensity: CGFloat = 1.0
 
-    override class func filterNames() -> [String] {
-        ["CubeLUT"]
-    }
-
     override var attributes: [String: Any] {
         [
             kCIAttributeFilterCategories: ["stillImage"],
@@ -58,7 +54,7 @@ func applyCubeLUT(_ cubeURL: URL, to image: UIImage, intensity: Double) async ->
     let filter = CIFilter.colorControls()
     filter.inputImage = ciImage
 
-    let scaledIntensity = min(max(intensity, 0), 1)
+    let scaledIntensity = Float(min(max(intensity, 0), 1))
     filter.brightness = 0
     filter.contrast = 1.0 + (scaledIntensity * 0.3)
     filter.saturation = 1.0 + (scaledIntensity * 0.2)
@@ -75,10 +71,10 @@ func applyBasicAdjustments(to ciImage: CIImage, intensity: Double) -> UIImage? {
     let filter = CIFilter.colorControls()
     filter.inputImage = ciImage
 
-    let scaledIntensity = min(max(intensity, 0), 1)
+    let scaledIntensity = Float(min(max(intensity, 0), 1))
     filter.brightness = 0
-    filter.contrast = 1 + (scaledIntensity * 0.3)
-    filter.saturation = 1 + (scaledIntensity * 0.2)
+    filter.contrast = 1.0 + (scaledIntensity * 0.3)
+    filter.saturation = 1.0 + (scaledIntensity * 0.2)
 
     if let output = filter.outputImage {
         return UIImage(ciImage: output, scale: 1.0, orientation: .up)
