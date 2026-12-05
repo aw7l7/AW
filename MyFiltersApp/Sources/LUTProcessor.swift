@@ -92,7 +92,7 @@ func applyLUTtoVideoAsset(_ cubeURL: URL, to asset: AVAsset, intensity: Double) 
 
     let videoTracks = try await asset.loadTracks(withMediaType: .video)
     guard let videoTrack = videoTracks.first,
-          let compositionVideoTrack = composition.addTrack(
+          let compositionVideoTrack = composition.addMutableTrack(
             withMediaType: .video,
             preferredTrackID: kCMPersistentTrackID_Invalid
           ) else {
