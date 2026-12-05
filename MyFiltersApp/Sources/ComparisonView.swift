@@ -1,11 +1,6 @@
 import SwiftUI
 import Photos
 
-// MARK: - Arabic Strings Extension
-extension AWStrings {
-    static var beforeAfter = "قبل/بعد"
-    static var sideBySide = "جانباً بجانب"
-}
 // MARK: - Comparison Mode
 enum ComparisonMode {
     case beforeAfter
@@ -20,15 +15,19 @@ struct ComparisonView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readingDirection) var readingDirection
 
+    private var layoutDirection: LayoutDirection {
+        readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
+    }
+
     var body: some View {
-        VStack(readingDirection: readingDirection, spacing: 0) {
+        VStack(spacing: 0) {
             // Comparison header
-            HStack(readingDirection: readingDirection, spacing: 8) {
-                Text(originalFilter.arabic)
+            HStack(spacing: 8) {
+                Text(AWStrings.originalFilter.rawValue)
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
-                Text(filtered.arabic)
+                Text(AWStrings.filtered.rawValue)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -43,6 +42,7 @@ struct ComparisonView: View {
                 sideBySideComparison
             }
         }
+        .environment(\.layoutDirection, layoutDirection)
         .navigationTitle("المقارنة")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
@@ -55,14 +55,14 @@ struct ComparisonView: View {
     private var beforeAfterComparison: some View {
         ZStack(alignment: .leading) {
             // Original on the left
-            original
+            Image(uiImage: original)
                 .resizable()
                 .scaledToFill()
                 .frame(width: comparisonWidth)
                 .clipped()
 
             // Filtered on the right
-            filtered
+            Image(uiImage: filtered)
                 .resizable()
                 .scaledToFill()
                 .frame(width: comparisonWidth)
@@ -81,17 +81,15 @@ struct ComparisonView: View {
                 .gesture(
                     DragGesture(coordinateSpace: .global)
                         .onChanged { value in
-                            // Update filter intensity based on drag position
                             let newPosition = value.translation.x
-                            let normalized = min(max(newPosition / comparisonWidth, -1), 1)
-                            // Could update filter intensity here
+                            _ = min(max(newPosition / comparisonWidth, -1), 1)
                         }
                 )
         }
         .frame(height: 300)
         .clipped()
         .overlay(
-            VStack(readingDirection: readingDirection, spacing: 4) {
+            VStack(spacing: 4) {
                 HStack {
                     Text("أصلي")
                         .font(.caption)
@@ -113,14 +111,14 @@ struct ComparisonView: View {
     private var sideBySideComparison: some View {
         HStack(spacing: 0) {
             // Original
-            original
+            Image(uiImage: original)
                 .resizable()
                 .scaledToFill()
                 .frame(width: UIScreen.main.bounds.width / 2)
                 .clipped()
 
             // Filtered
-            filtered
+            Image(uiImage: filtered)
                 .resizable()
                 .scaledToFill()
                 .frame(width: UIScreen.main.bounds.width / 2)
@@ -139,27 +137,13 @@ struct ComparisonView: View {
 // MARK: - Filter Intensity View
 struct FilterIntensityView: View {
     @Binding var intensity: Double
-@Environment(\.readingDirection) var readingDirection
+    @Environment(\.readingDirection) var readingDirection
+
+    private var layoutDirection: LayoutDirection {
+        readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
+    }
 
     var body: some View {
-        VStack(readingDirection: readingDirection, spacing: 8) {
-            HStack(readingDirection: readingDirection, spacing: 4) {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
                 Text("0%")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                Slider(value: $intensity, in: 0...1, step: 0.01)
-                    .accentColor(.yellow)
-                Text("100%")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-            }
-
-            Text("\(Int(intensity * 100))%")
-                .font(.headline)
-                .foregroundColor(.white)
-        }
-        .padding()
-        .background(Color.gray.opacity(0.3))
-        .cornerRadius(12)
-    }
-}
