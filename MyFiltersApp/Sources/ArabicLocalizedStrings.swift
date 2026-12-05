@@ -1,65 +1,55 @@
-import Foundation
-import SwiftUI
+// MARK: - Video Picker
+struct VideoPicker: UIViewControllerRepresentable {
+    @Binding var selectedVideo: URL?
+    @Environment(\.dismiss) private var dismiss
 
-enum AWStrings: String {
-    case appName = "AW"
-    case selectImage = "اختر صورة"
-    case selectVideo = "اختر فيديو"
-    case camera = "كاميرا"
-    case photoLibrary = "مكتبة الصور"
-    case undo = "تراجع"
-    case settings = "إعدادات"
-    case save = "حفظ"
-    case share = "مشاركة"
-    case filterIntensity = "قوة الفلتر"
-    case original = "أصلي"
-    case filtered = "معالج"
-    case comparison = "المقارنة"
-    case beforeAfter = "قبل/بعد"
-    case sideBySide = "جانباً بجانب"
-    case savedSuccessfully = "تم الحفظ بنجاح"
-    case errorSaving = "حدث خطأ أثناء الحفظ"
-    case chooseComparisonMode = "اختر نمط المقارنة"
-    case cinematic = "سينمائي"
-    case darkroom = "دارك روم"
-    case a100 = "A100"
-    case a110 = "A110"
-    case a200 = "A200"
-    case originalFilter = "فلتر أصلي"
-    case cancel = "إلغاء"
-}
-// RTL support enum
-enum ReadingDirection: Sendable {
-    case leftToRight
-    case rightToLeft
-}
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .videos
+        config.selectionLimit = 1
 
-// View modifier for RTL support
-struct RTLEnvironmentKey: EnvironmentKey {
-    static let defaultValue: ReadingDirection = .leftToRight
-}
-
-extension EnvironmentValues {
-    var readingDirection: ReadingDirection {
-        get { self[RTLEnvironmentKey.self] }
-        set { self[RTLEnvironmentKey.self] = newValue }
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    var rtlReadingDirection: ReadingDirection {
-        get { self[RTLEnvironmentKey.self] }
-        set { self[RTLEnvironmentKey.self] = newValue }
-    }
-}
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
 
-// Alignment helper for RTL support
-struct RTLAlignment {
-    let direction: ReadingDirection
-
-    init(direction: ReadingDirection = .leftToRight) {
-        self.direction = direction
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
     }
 
-    func measure(in dimensions: ViewDimensions, for axis: Axis) -> CGFloat {
-        0
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let parent: VideoPicker
+
+        init(_ parent: VideoPicker) {
+            self.parent = parent
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.dismiss()
+            guard let provider = results.first?.itemProvider else { return }
+
+            let movieType = UTType.movie.identifier
+            if provider.hasItemConformingToTypeIdentifier(movieType) {
+                provider.loadFileRepresentation(forTypeIdentifier: movieType) { url, _ in
+                    guard let url = url else { return }
+                    let tempURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(UUID().uuidString)
+                        .appendingPathExtension(url.pathExtension.isEmpty ? "mov" : url.pathExtension)
+                    do {
+                        if FileManager.default.fileExists(atPath: tempURL.path) {
+                            try FileManager.default.removeItem(at: tempURL)
+                        }
+                        try FileManager.default.copyItem(at: url, to: tempURL)
+                        DispatchQueue.main.async {
+                            self.parent.selectedVideo = tempURL
+                        }
+                    } catch {
+                        // تجاهل الخطأ مؤقتاً
+                    }
+                }
+            }
+        }
     }
 }
