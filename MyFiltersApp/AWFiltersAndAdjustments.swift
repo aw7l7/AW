@@ -175,6 +175,14 @@ struct AWEditorScreen: View {
             }
             .padding(12)
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 25)
+                .onEnded { value in
+                    if value.translation.height < -40 {
+                        showAdjustmentsSheet = true
+                    }
+                }
+        )
         .sheet(isPresented: $showAdjustmentsSheet) {
             adjustmentsDrawerView
                 .presentationDetents([.medium, .large])
@@ -249,15 +257,19 @@ struct AWEditorScreen: View {
 
     private var bottomFilterSwipeArea: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(Color.white.opacity(0.35))
-                    .frame(width: 36, height: 4)
-                Text("اسحب للأعلى لفتح التعديلات")
-                    .font(.caption2)
-                    .foregroundColor(.gray)
+            Button {
+                showAdjustmentsSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.45))
+                        .frame(width: 38, height: 4)
+                    Text("اسحب للأعلى أو اضغط هنا لفتح التعديلات")
+                        .font(.caption2.bold())
+                        .foregroundColor(.orange)
+                }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
 
             if showIntensityBar && presetId != "original" {
                 HStack(spacing: 10) {
@@ -316,14 +328,6 @@ struct AWEditorScreen: View {
         .padding(8)
         .background(Color(white: 0.10))
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .gesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { value in
-                    if value.translation.height < -35 {
-                        showAdjustmentsSheet = true
-                    }
-                }
-        )
     }
 
     private var adjustmentsDrawerView: some View {
