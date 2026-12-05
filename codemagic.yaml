@@ -142,7 +142,7 @@ workflows:
             ICON_SRC=$(find . -path "*/AppIcon.appiconset/AppIcon.png" | head -n 1)
           fi
 
-          if [ -n "$APP_PATH" ] && [ -f "MyFiltersApp/Assets.xcassets" ]; then
+          if [ -n "$APP_PATH" ] && [ -d "MyFiltersApp/Assets.xcassets" ]; then
             xcrun actool "MyFiltersApp/Assets.xcassets" \
               --compile "$APP_PATH" \
               --platform iphoneos \
