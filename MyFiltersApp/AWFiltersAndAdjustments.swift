@@ -11,7 +11,7 @@ struct AWFilterPreset: Identifiable, Equatable {
 
 enum AWPresetsCatalog {
     static let items: [AWFilterPreset] = [
-        .init(id: "original", title: "Original"),
+        .init(id: "original", title: "الأصلي"),
         .init(id: "a100", title: "A100"),
         .init(id: "a110", title: "A110"),
         .init(id: "a200", title: "A200"),
@@ -20,14 +20,6 @@ enum AWPresetsCatalog {
 }
 
 struct AWAdjustmentsState: Equatable {
-    var brightness: Double = 0
-    var contrast: Double = 0
-    var clarity: Double = 0
-    var sharpness: Double = 0
-    var highlightsAmount: Double = 0
-    var highlightsColor: Double = 0
-    var shadowsAmount: Double = 0
-    var shadowsColor: Double = 0
     var whites: Double = 0
     var blacks: Double = 0
     var saturation: Double = 0
@@ -93,7 +85,6 @@ final class AWMediaEngine {
             return graded
         }
 
-        // مزج الفلتر حسب النسبة المحددة من 0 إلى 1
         let blend = CIFilter.dissolveTransition()
         blend.inputImage = image
         blend.targetImage = graded
@@ -104,7 +95,6 @@ final class AWMediaEngine {
     func applyAdjustments(_ image: CIImage, adj: AWAdjustmentsState) -> CIImage {
         var img = image
 
-        // Temperature (White Balance)
         if abs(adj.temperature) > 0.001 {
             let tempFilter = CIFilter.temperatureAndTint()
             tempFilter.inputImage = img
@@ -113,17 +103,13 @@ final class AWMediaEngine {
             img = tempFilter.outputImage ?? img
         }
 
-        // Brightness, Contrast, Saturation
-        if abs(adj.brightness) > 0.001 || abs(adj.contrast) > 0.001 || abs(adj.saturation) > 0.001 {
+        if abs(adj.saturation) > 0.001 {
             let cc = CIFilter.colorControls()
             cc.inputImage = img
-            cc.brightness = Float(adj.brightness * 0.25)
-            cc.contrast = Float(max(0.25, 1.0 + adj.contrast * 0.6))
             cc.saturation = Float(max(0.0, 1.0 + adj.saturation * 0.9))
             img = cc.outputImage ?? img
         }
 
-        // Vibrance
         if abs(adj.vibrance) > 0.001 {
             let vib = CIFilter.vibrance()
             vib.inputImage = img
@@ -131,16 +117,6 @@ final class AWMediaEngine {
             img = vib.outputImage ?? img
         }
 
-        // Highlights & Shadows
-        if abs(adj.highlightsAmount) > 0.001 || abs(adj.shadowsAmount) > 0.001 {
-            let hs = CIFilter.highlightShadowAdjust()
-            hs.inputImage = img
-            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 - adj.highlightsAmount * 0.5)))
-            hs.shadowAmount = Float(max(0.0, min(1.5, adj.shadowsAmount * 0.7)))
-            img = hs.outputImage ?? img
-        }
-
-        // Whites & Blacks (عبر Tone Curve)
         if abs(adj.whites) > 0.001 || abs(adj.blacks) > 0.001 {
             let curve = CIFilter.toneCurve()
             curve.inputImage = img
@@ -152,33 +128,6 @@ final class AWMediaEngine {
             curve.point3 = CGPoint(x: 0.75, y: 0.75)
             curve.point4 = CGPoint(x: 1.0, y: whiteY)
             img = curve.outputImage ?? img
-        }
-
-        // لمسة لونية خفيفة لـ Highlights Color و Shadows Color
-        let colorTintStrength = abs(adj.highlightsColor) + abs(adj.shadowsColor)
-        if colorTintStrength > 0.001 {
-            let tint = CIFilter.temperatureAndTint()
-            tint.inputImage = img
-            let tintShift = (adj.highlightsColor - adj.shadowsColor) * 180.0
-            tint.neutral = CIVector(x: 6500.0, y: CGFloat(tintShift))
-            img = tint.outputImage ?? img
-        }
-
-        // Clarity (Unsharp Mask واسع)
-        if abs(adj.clarity) > 0.001 {
-            let unsharp = CIFilter.unsharpMask()
-            unsharp.inputImage = img
-            unsharp.radius = 8.0
-            unsharp.intensity = Float(max(0.0, adj.clarity * 1.1))
-            img = unsharp.outputImage ?? img
-        }
-
-        // Sharpness (الحدة)
-        if adj.sharpness > 0.001 {
-            let sharp = CIFilter.sharpenLuminance()
-            sharp.inputImage = img
-            sharp.sharpness = Float(adj.sharpness * 1.4)
-            img = sharp.outputImage ?? img
         }
 
         return img
@@ -204,12 +153,10 @@ struct AWEditorScreen: View {
     @State private var baseImage: UIImage?
     @State private var shownImage: UIImage?
 
-    @State private var presetId: String = "a100"
-    @State private var presetIntensity: Double = 1.0
+    @State private var presetId: String = "a110"
+    @State private var presetIntensity: Double = 0.75
     @State private var showIntensityBar: Bool = true
-
-    // 0 = الفلاتر، 1 = التعديلات (خيار مستقل)
-    @State private var tab: Int = 0
+    @State private var showAdjustmentsSheet: Bool = false
     @State private var adj = AWAdjustmentsState()
     @State private var savedText: String?
 
@@ -217,19 +164,21 @@ struct AWEditorScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 10) {
-                topActionBar
-                previewArea
-
-                if tab == 0 {
-                    filtersSection
-                } else {
-                    adjustmentsSection
+                topBar
+                previewBox
+                bottomFilterSwipeArea
+                if let savedText {
+                    Text(savedText)
+                        .font(.caption.bold())
+                        .foregroundColor(.green)
                 }
-
-                modePicker
-                statusFooter
             }
             .padding(12)
+        }
+        .sheet(isPresented: $showAdjustmentsSheet) {
+            adjustmentsDrawerView
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .onChange(of: photoItem) { newItem in
             guard let newItem else { return }
@@ -245,7 +194,7 @@ struct AWEditorScreen: View {
         }
     }
 
-    private var topActionBar: some View {
+    private var topBar: some View {
         HStack {
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Text("اختيار صورة")
@@ -257,16 +206,13 @@ struct AWEditorScreen: View {
                     .clipShape(Capsule())
             }
 
-            Button("إعادة") {
-                adj = AWAdjustmentsState()
-                presetIntensity = 1.0
-                presetId = "original"
-                updatePreview()
+            Button("التعديلات") {
+                showAdjustmentsSheet = true
             }
             .font(.subheadline.bold())
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color.white.opacity(0.14))
+            .background(Color.white.opacity(0.15))
             .foregroundColor(.white)
             .clipShape(Capsule())
 
@@ -284,7 +230,7 @@ struct AWEditorScreen: View {
         }
     }
 
-    private var previewArea: some View {
+    private var previewBox: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
                 .fill(Color(white: 0.12))
@@ -301,125 +247,138 @@ struct AWEditorScreen: View {
         .frame(maxHeight: .infinity)
     }
 
-    private var filtersSection: some View {
-        VStack(spacing: 8) {
+    private var bottomFilterSwipeArea: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Capsule()
+                    .fill(Color.white.opacity(0.35))
+                    .frame(width: 36, height: 4)
+                Text("اسحب للأعلى لفتح التعديلات")
+                    .font(.caption2)
+                    .foregroundColor(.gray)
+            }
+            .padding(.top, 2)
+
             if showIntensityBar && presetId != "original" {
                 HStack(spacing: 10) {
-                    Text("نسبة الفلتر")
+                    Text("الشدة")
                         .font(.caption.bold())
                         .foregroundColor(.white)
                     Slider(value: $presetIntensity, in: 0...1) { _ in
                         updatePreview()
                     }
-                    .tint(.pink)
+                    .tint(.orange)
                     Text("\(Int(round(presetIntensity * 100)))%")
                         .font(.caption.bold().monospacedDigit())
-                        .foregroundColor(.pink)
+                        .foregroundColor(.white)
                         .frame(width: 44, alignment: .trailing)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(white: 0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 8)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ForEach(AWPresetsCatalog.items) { item in
+                        let selected = presetId == item.id
                         Button {
                             presetId = item.id
                             if item.id != "original" {
-                                presetIntensity = 1.0
                                 showIntensityBar = true
                             } else {
                                 showIntensityBar = false
                             }
                             updatePreview()
                         } label: {
-                            VStack(spacing: 4) {
+                            VStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color(white: 0.22))
+                                    .frame(width: 66, height: 54)
+                                    .overlay(
+                                        Text(item.title)
+                                            .font(.caption2.bold())
+                                            .foregroundColor(.white)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(selected ? Color.orange : Color.clear, lineWidth: 2)
+                                    )
                                 Text(item.title)
-                                    .bold()
-                                if presetId == item.id && item.id != "original" {
-                                    Text("\(Int(round(presetIntensity * 100)))%")
-                                        .font(.caption2.bold())
-                                }
+                                    .font(.caption.bold())
+                                    .foregroundColor(selected ? .orange : .white)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(presetId == item.id ? Color.pink : Color(white: 0.18))
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
                     }
                 }
+                .padding(.horizontal, 4)
             }
-            .frame(height: 58)
+            .frame(height: 84)
         }
+        .padding(8)
+        .background(Color(white: 0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onEnded { value in
+                    if value.translation.height < -35 {
+                        showAdjustmentsSheet = true
+                    }
+                }
+        )
     }
 
-    private var adjustmentsSection: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 8) {
-                sliderLine("Brightness", $adj.brightness, -1...1)
-                sliderLine("Contrast", $adj.contrast, -1...1)
-                sliderLine("Clarity", $adj.clarity, 0...1)
-                sliderLine("Sharpness", $adj.sharpness, 0...1)
+    private var adjustmentsDrawerView: some View {
+        ZStack {
+            Color(white: 0.11).ignoresSafeArea()
+            VStack(spacing: 14) {
+                HStack {
+                    Text("التعديلات")
+                        .font(.headline.bold())
+                        .foregroundColor(.white)
+                    Spacer()
+                    Button("إعادة") {
+                        adj = AWAdjustmentsState()
+                        updatePreview()
+                    }
+                    .font(.subheadline)
+                    .foregroundColor(.orange)
 
-                Divider().background(Color.white.opacity(0.2))
-                Text("Highlights").font(.caption.bold()).foregroundColor(.pink).frame(maxWidth: .infinity, alignment: .leading)
-                sliderLine("Amount", $adj.highlightsAmount, -1...1)
-                sliderLine("Color", $adj.highlightsColor, -1...1)
+                    Button("تم") {
+                        showAdjustmentsSheet = false
+                    }
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                }
 
-                Divider().background(Color.white.opacity(0.2))
-                Text("Shadows").font(.caption.bold()).foregroundColor(.pink).frame(maxWidth: .infinity, alignment: .leading)
-                sliderLine("Amount", $adj.shadowsAmount, -1...1)
-                sliderLine("Color", $adj.shadowsColor, -1...1)
-
-                Divider().background(Color.white.opacity(0.2))
-                sliderLine("Whites", $adj.whites, -1...1)
-                sliderLine("Blacks", $adj.blacks, -1...1)
-                sliderLine("Saturation", $adj.saturation, -1...1)
-                sliderLine("Vibrance", $adj.vibrance, -1...1)
-                sliderLine("Temperature", $adj.temperature, -1...1)
+                ScrollView {
+                    VStack(spacing: 16) {
+                        adjSlider("Whites", $adj.whites, -1...1)
+                        adjSlider("Blacks", $adj.blacks, -1...1)
+                        adjSlider("Saturation", $adj.saturation, -1...1)
+                        adjSlider("Vibrance", $adj.vibrance, -1...1)
+                        adjSlider("Temperature", $adj.temperature, -1...1)
+                    }
+                    .padding(.vertical, 6)
+                }
             }
-            .padding(10)
-        }
-        .frame(height: 215)
-        .background(Color(white: 0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var modePicker: some View {
-        Picker("", selection: $tab) {
-            Text("الفلاتر").tag(0)
-            Text("التعديلات").tag(1)
-        }
-        .pickerStyle(.segmented)
-    }
-
-    @ViewBuilder
-    private var statusFooter: some View {
-        if let savedText {
-            Text(savedText)
-                .font(.caption.bold())
-                .foregroundColor(.green)
+            .padding(16)
         }
     }
 
-    private func sliderLine(_ label: String, _ val: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        HStack {
-            Text(label)
-                .font(.caption)
-                .foregroundColor(.white)
-                .frame(width: 84, alignment: .leading)
-            Slider(value: val, in: range) { _ in
+    private func adjSlider(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                Spacer()
+                Text("\(Int(round(binding.wrappedValue * 100)))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            Slider(value: binding, in: range) { _ in
                 updatePreview()
             }
-            .tint(.pink)
-            Text(String(format: "%.2f", val.wrappedValue))
-                .font(.caption2.monospacedDigit())
-                .foregroundColor(.gray)
-                .frame(width: 42, alignment: .trailing)
+            .tint(.white)
         }
     }
 
