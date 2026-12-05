@@ -12,33 +12,22 @@ targets:
     platforms:
       - iOS
     dependencies: []
-    sources: Sources/**/*
-    resources: Assets.xcassets/**/*
+    sources:
+      - MyFiltersApp/Sources
+      - MyFiltersApp/Assets.xcassets
     info:
-      CFBundleName: "AW"
-      CFBundleDisplayName: "AW"
-      CFBundleIdentifier: "com.myfiltersapp.aw"
-      CFBundleVersion: "1.0"
-      CFBundleShortVersionString: "1.0"
-      UISupportedVersions: ["13.0", "14.0", "15.0", "16.0"]
-      UIMainStoryboardFile: ""
-      LSRequiresIPhoneCat: true
-    buildConfiguration:
-      - name: Debug
-        xcconfig: xcconfigs/Debug.xcconfig
-      - name: Release
-        xcconfig: xcconfigs/Release.xcconfig
+      path: MyFiltersApp/Sources/Info.plist
+      properties:
+        CFBundleName: "AW"
+        CFBundleDisplayName: "AW"
+        CFBundleIdentifier: "com.myfiltersapp.aw"
+        CFBundleVersion: "1.0"
+        CFBundleShortVersionString: "1.0"
+        UISupportedVersions: ["13.0", "14.0", "15.0", "16.0"]
+        UIMainStoryboardFile: ""
+        LSRequiresIPhoneCat: true
     settings:
-      default:
+      base:
         SWIFT_VERSION: "5.7"
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-        INFOPLIST_FILE: AW/Info.plist
-  AWTests:
-    type: unit-test
-    platforms:
-      - iOS
-    dependencies: []
-    sources: Tests/**/*
-    settings:
-      default:
-        SWIFT_VERSION: "5.7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
