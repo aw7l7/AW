@@ -129,7 +129,6 @@ struct ComparisonView: View {
 
     // MARK: - Comparison Width
     private var comparisonWidth: CGFloat {
-        // Use full width minus padding, divided for comparison
         (UIScreen.main.bounds.width - 40) / 2
     }
 }
@@ -147,3 +146,22 @@ struct FilterIntensityView: View {
         VStack(spacing: 8) {
             HStack(spacing: 4) {
                 Text("0%")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                Slider(value: $intensity, in: 0...1, step: 0.01)
+                    .accentColor(.yellow)
+                Text("100%")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            Text("\(Int(intensity * 100))%")
+                .font(.headline)
+                .foregroundColor(.white)
+        }
+        .environment(\.layoutDirection, layoutDirection)
+        .padding()
+        .background(Color.gray.opacity(0.3))
+        .cornerRadius(12)
+    }
+}
