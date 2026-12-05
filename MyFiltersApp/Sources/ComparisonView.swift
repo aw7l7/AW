@@ -13,21 +13,17 @@ struct ComparisonView: View {
     let filtered: UIImage
     let mode: ComparisonMode
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.readingDirection) var readingDirection
-
-    private var layoutDirection: LayoutDirection {
-        readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
-    }
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         VStack(spacing: 0) {
             // Comparison header
             HStack(spacing: 8) {
-                Text(AWStrings.originalFilter.rawValue)
+                Text("أصلي")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
-                Text(AWStrings.filtered.rawValue)
+                Text("معالج")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -137,32 +133,9 @@ struct ComparisonView: View {
 // MARK: - Filter Intensity View
 struct FilterIntensityView: View {
     @Binding var intensity: Double
-    @Environment(\.readingDirection) var readingDirection
-
-    private var layoutDirection: LayoutDirection {
-        readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
-    }
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 4) {
                 Text("0%")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                Slider(value: $intensity, in: 0...1, step: 0.01)
-                    .accentColor(.yellow)
-                Text("100%")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-            }
-
-            Text("\(Int(intensity * 100))%")
-                .font(.headline)
-                .foregroundColor(.white)
-        }
-        .environment(\.layoutDirection, layoutDirection)
-        .padding()
-        .background(Color.gray.opacity(0.3))
-        .cornerRadius(12)
-    }
-}
