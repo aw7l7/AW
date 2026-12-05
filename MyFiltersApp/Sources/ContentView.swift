@@ -63,40 +63,43 @@ enum FilmFilterEngine {
     private static func applyAdjustments(to image: CIImage, adjustments: ImageAdjustments) -> CIImage {
         var current = image
 
+        // 1. الحرارة (Temperature)
         if abs(adjustments.temperature) > 0.001 {
             let temp = CIFilter.temperatureAndTint()
             temp.inputImage = current
-            let kelvin = 6500.0 + (adjustments.temperature * 2200.0)
+            let kelvin = 6500.0 + (adjustments.temperature * 3200.0)
             temp.neutral = CIVector(x: CGFloat(kelvin), y: 0)
             temp.targetNeutral = CIVector(x: 6500, y: 0)
             current = temp.outputImage ?? current
         }
 
-        if abs(adjustments.saturation) > 0.001 {
+        // 2. التشبع (Saturation) + لمسة البياض/السواد
+        if abs(adjustments.saturation) > 0.001 || abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
             let color = CIFilter.colorControls()
             color.inputImage = current
-            color.saturation = Float(max(0.0, 1.0 + adjustments.saturation * 0.9))
+            color.saturation = Float(max(0.0, min(2.2, 1.0 + adjustments.saturation * 1.1)))
+            let brightnessShift = (adjustments.whites * 0.14) + (adjustments.blacks * 0.08)
+            let contrastShift = 1.0 + (adjustments.whites * 0.18) - (adjustments.blacks * 0.18)
+            color.brightness = Float(max(-0.5, min(0.5, brightnessShift)))
+            color.contrast = Float(max(0.4, min(1.8, contrastShift)))
             current = color.outputImage ?? current
         }
 
+        // 3. الحيوية (Vibrance)
         if abs(adjustments.vibrance) > 0.001 {
             let vib = CIFilter.vibrance()
             vib.inputImage = current
-            vib.amount = Float(adjustments.vibrance * 1.2)
+            vib.amount = Float(max(-1.5, min(1.5, adjustments.vibrance * 1.5)))
             current = vib.outputImage ?? current
         }
 
+        // 4. تحكم إضافي واضح في البياض والسواد عبر HighlightShadowAdjust
         if abs(adjustments.whites) > 0.001 || abs(adjustments.blacks) > 0.001 {
-            let curve = CIFilter.toneCurve()
-            curve.inputImage = current
-            let blackY = CGFloat(max(0.0, min(0.25, adjustments.blacks * 0.12)))
-            let whiteY = CGFloat(max(0.75, min(1.0, 1.0 + adjustments.whites * 0.12)))
-            curve.point0 = CGPoint(x: 0.0, y: blackY)
-            curve.point1 = CGPoint(x: 0.25, y: 0.25)
-            curve.point2 = CGPoint(x: 0.50, y: 0.50)
-            curve.point3 = CGPoint(x: 0.75, y: 0.75)
-            curve.point4 = CGPoint(x: 1.0, y: whiteY)
-            current = curve.outputImage ?? current
+            let hs = CIFilter.highlightShadowAdjust()
+            hs.inputImage = current
+            hs.highlightAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.whites * 0.65)))
+            hs.shadowAmount = Float(max(0.0, min(1.5, 1.0 + adjustments.blacks * 0.75)))
+            current = hs.outputImage ?? current
         }
 
         return current
@@ -357,7 +360,7 @@ struct ContentView: View {
                         filterManager.resetAdjustments()
                     }
                 )
-                .environment(\.layoutDirection, .leftToRight)
+                .environment(\.layoutDirection, .rightToLeft)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
@@ -637,11 +640,11 @@ struct AdjustmentsSheetView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 18) {
-                    adjustmentSlider(title: "Whites", value: $adjustments.whites)
-                    adjustmentSlider(title: "Blacks", value: $adjustments.blacks)
-                    adjustmentSlider(title: "Saturation", value: $adjustments.saturation)
-                    adjustmentSlider(title: "Vibrance", value: $adjustments.vibrance)
-                    adjustmentSlider(title: "Temperature", value: $adjustments.temperature)
+                    adjustmentSlider(title: "البياض", value: $adjustments.whites)
+                    adjustmentSlider(title: "السواد", value: $adjustments.blacks)
+                    adjustmentSlider(title: "التشبع", value: $adjustments.saturation)
+                    adjustmentSlider(title: "الحيوية", value: $adjustments.vibrance)
+                    adjustmentSlider(title: "الحرارة", value: $adjustments.temperature)
                 }
                 .padding(16)
             }
@@ -669,7 +672,7 @@ struct AdjustmentsSheetView: View {
         VStack(spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(.white)
                 Spacer()
                 Text("\(Int(round(value.wrappedValue * 100)))")
@@ -687,7 +690,7 @@ struct AdjustmentsSheetView: View {
                 in: -1...1,
                 step: 0.01
             )
-            .tint(.white)
+            .tint(.orange)
         }
     }
 }
@@ -786,6 +789,7 @@ class FilterManager: ObservableObject {
 
     func updateAdjustments(_ value: ImageAdjustments) {
         adjustments = value
+        objectWillChange.send()
         if originalImage != nil {
             renderImage(fullResolution: false)
         }
@@ -793,6 +797,7 @@ class FilterManager: ObservableObject {
 
     func resetAdjustments() {
         adjustments = ImageAdjustments()
+        objectWillChange.send()
         if originalImage != nil {
             renderImage(fullResolution: true)
         }
