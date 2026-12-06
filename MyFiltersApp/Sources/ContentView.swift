@@ -269,7 +269,7 @@ struct ContentView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     topToolbar
                         .padding(.horizontal, 12)
                         .padding(.top, 6)
@@ -292,15 +292,15 @@ struct ContentView: View {
                                 .padding(.vertical, 5)
                                 .background(Color.black.opacity(0.6))
                                 .cornerRadius(12)
-                                .padding(.top, 10)
+                                .padding(.top, 8)
                         }
                     }
-                    .frame(minHeight: 240, maxHeight: .infinity)
+                    .frame(minHeight: 200, maxHeight: .infinity)
                     .padding(.horizontal, 12)
 
                     bottomFilterPanel
                         .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 8)
                 }
 
                 if isSaving {
@@ -388,7 +388,7 @@ struct ContentView: View {
                 .disabled(!hasMedia || isSaving)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         }
         .frame(maxWidth: .infinity)
         .background(Color.white.opacity(0.08))
@@ -396,67 +396,48 @@ struct ContentView: View {
     }
 
     private var bottomFilterPanel: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if hasMedia {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 8) {
-                        if filterManager.selectedFilter != nil {
-                            adjustmentSliderRow(
-                                title: "الشدة",
-                                value: Binding(
-                                    get: { filterManager.filterIntensity },
-                                    set: { filterManager.updateIntensity($0) }
-                                ),
-                                range: 0...1,
-                                displayText: "\(Int(filterManager.filterIntensity * 100))%"
-                            )
-                        }
-
-                        adjustmentSliderRow(
-                            title: "السطوع",
-                            value: Binding(
-                                get: { filterManager.adjustments.brightness },
-                                set: { filterManager.updateBrightness($0) }
-                            ),
-                            range: -0.35...0.35,
-                            displayText: "\(Int((filterManager.adjustments.brightness / 0.35) * 100))%"
-                        )
-
-                        adjustmentSliderRow(
-                            title: "التباين",
-                            value: Binding(
-                                get: { filterManager.adjustments.contrast },
-                                set: { filterManager.updateContrast($0) }
-                            ),
-                            range: 0.70...1.45,
-                            displayText: "\(Int((filterManager.adjustments.contrast - 1.0) * 100))%"
-                        )
-
-                        adjustmentSliderRow(
-                            title: "الحدة",
-                            value: Binding(
-                                get: { filterManager.adjustments.sharpness },
-                                set: { filterManager.updateSharpness($0) }
-                            ),
+                VStack(spacing: 6) {
+                    if filterManager.selectedFilter != nil {
+                        SmoothSliderRow(
+                            title: "الشدة",
+                            value: filterManager.filterIntensity,
                             range: 0...1,
-                            displayText: "\(Int(filterManager.adjustments.sharpness * 100))%"
+                            displayText: { "\(Int($0 * 100))%" },
+                            onChange: { filterManager.updateIntensity($0) },
+                            onEditingEnd: { filterManager.finishSliding() }
                         )
-
-                        if !filterManager.adjustments.isDefault {
-                            HStack {
-                                Spacer()
-                                Button("ضبط التعديلات") {
-                                    filterManager.resetAdjustments()
-                                }
-                                .font(.caption2.weight(.semibold))
-                                .foregroundColor(.orange)
-                            }
-                            .padding(.horizontal, 12)
-                        }
                     }
-                    .padding(.top, 8)
+
+                    SmoothSliderRow(
+                        title: "السطوع",
+                        value: filterManager.adjustments.brightness,
+                        range: -0.35...0.35,
+                        displayText: { "\(Int(($0 / 0.35) * 100))%" },
+                        onChange: { filterManager.updateBrightness($0) },
+                        onEditingEnd: { filterManager.finishSliding() }
+                    )
+
+                    SmoothSliderRow(
+                        title: "التباين",
+                        value: filterManager.adjustments.contrast,
+                        range: 0.70...1.45,
+                        displayText: { "\(Int(($0 - 1.0) * 100))%" },
+                        onChange: { filterManager.updateContrast($0) },
+                        onEditingEnd: { filterManager.finishSliding() }
+                    )
+
+                    SmoothSliderRow(
+                        title: "الحدة",
+                        value: filterManager.adjustments.sharpness,
+                        range: 0...1,
+                        displayText: { "\(Int($0 * 100))%" },
+                        onChange: { filterManager.updateSharpness($0) },
+                        onEditingEnd: { filterManager.finishSliding() }
+                    )
                 }
-                .frame(maxHeight: 165)
+                .padding(.top, 8)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -480,41 +461,12 @@ struct ContentView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
             }
         }
         .frame(maxWidth: .infinity)
         .background(Color.white.opacity(0.08))
         .cornerRadius(14)
-    }
-
-    private func adjustmentSliderRow(
-        title: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        displayText: String
-    ) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.gray)
-                .frame(width: 46, alignment: .leading)
-
-            Slider(
-                value: value,
-                in: range,
-                onEditingChanged: { editing in
-                    filterManager.finishSliding(isEditing: editing)
-                }
-            )
-            .tint(.orange)
-
-            Text(displayText)
-                .font(.caption.monospacedDigit())
-                .foregroundColor(.white)
-                .frame(width: 44, alignment: .trailing)
-        }
-        .padding(.horizontal, 12)
     }
 
     private func saveCurrentMedia() {
@@ -638,6 +590,74 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Smooth Slider Row (Zero Lag During Drag)
+struct SmoothSliderRow: View {
+    let title: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let displayText: (Double) -> String
+    let onChange: (Double) -> Void
+    let onEditingEnd: () -> Void
+
+    @State private var localValue: Double
+    @State private var isDragging = false
+
+    init(
+        title: String,
+        value: Double,
+        range: ClosedRange<Double>,
+        displayText: @escaping (Double) -> String,
+        onChange: @escaping (Double) -> Void,
+        onEditingEnd: @escaping () -> Void
+    ) {
+        self.title = title
+        self.value = value
+        self.range = range
+        self.displayText = displayText
+        self.onChange = onChange
+        self.onEditingEnd = onEditingEnd
+        _localValue = State(initialValue: value)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.caption)
+                .foregroundColor(.gray)
+                .frame(width: 46, alignment: .leading)
+
+            Slider(
+                value: Binding(
+                    get: { isDragging ? localValue : value },
+                    set: { newVal in
+                        localValue = newVal
+                        onChange(newVal)
+                    }
+                ),
+                in: range,
+                onEditingChanged: { editing in
+                    isDragging = editing
+                    if !editing {
+                        onEditingEnd()
+                    }
+                }
+            )
+            .tint(.orange)
+
+            Text(displayText(isDragging ? localValue : value))
+                .font(.caption.monospacedDigit())
+                .foregroundColor(.white)
+                .frame(width: 44, alignment: .trailing)
+        }
+        .padding(.horizontal, 12)
+        .onChange(of: value) { newValue in
+            if !isDragging {
+                localValue = newValue
+            }
+        }
+    }
+}
+
 // MARK: - Filter Thumbnail Card
 struct FilterThumbnailCard: View {
     let title: String
@@ -659,7 +679,7 @@ struct FilterThumbnailCard: View {
                             .foregroundColor(.white.opacity(0.7))
                     }
                 }
-                .frame(width: 64, height: 64)
+                .frame(width: 60, height: 60)
                 .clipped()
                 .cornerRadius(10)
                 .overlay(
@@ -672,7 +692,7 @@ struct FilterThumbnailCard: View {
                     .foregroundColor(isSelected ? .orange : .white)
                     .lineLimit(1)
             }
-            .frame(width: 72)
+            .frame(width: 68)
         }
         .buttonStyle(.plain)
     }
@@ -693,11 +713,13 @@ class FilterManager: ObservableObject {
     @Published var originalVideoURL: URL?
 
     private var renderTicket: Int = 0
+    private var pendingDebounceWorkItem: DispatchWorkItem?
 
     func loadImage(_ image: UIImage) {
+        pendingDebounceWorkItem?.cancel()
         originalVideoURL = nil
         originalImage = image
-        fastPreviewImage = FilmFilterEngine.resizeImage(image, maxDimension: 900)
+        fastPreviewImage = FilmFilterEngine.resizeImage(image, maxDimension: 700)
         filteredImage = image
         selectedFilter = nil
         filterIntensity = 0.75
@@ -706,6 +728,7 @@ class FilterManager: ObservableObject {
     }
 
     func loadVideo(_ url: URL) {
+        pendingDebounceWorkItem?.cancel()
         originalImage = nil
         fastPreviewImage = nil
         filteredImage = nil
@@ -717,6 +740,7 @@ class FilterManager: ObservableObject {
     }
 
     func selectFilter(_ filter: BuiltInFilter?) {
+        pendingDebounceWorkItem?.cancel()
         selectedFilter = filter
         if originalImage != nil {
             renderImage(fullResolution: true)
@@ -725,49 +749,49 @@ class FilterManager: ObservableObject {
 
     func updateIntensity(_ value: Double) {
         filterIntensity = value
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
+        scheduleFastRender()
     }
 
     func updateBrightness(_ value: Double) {
         adjustments.brightness = value
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
+        scheduleFastRender()
     }
 
     func updateContrast(_ value: Double) {
         adjustments.contrast = value
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
+        scheduleFastRender()
     }
 
     func updateSharpness(_ value: Double) {
         adjustments.sharpness = value
-        if originalImage != nil {
-            renderImage(fullResolution: false)
-        }
+        scheduleFastRender()
     }
 
-    func resetAdjustments() {
-        adjustments = ManualAdjustments()
+    func finishSliding() {
+        pendingDebounceWorkItem?.cancel()
         if originalImage != nil {
-            renderImage(fullResolution: true)
-        }
-    }
-
-    func finishSliding(isEditing: Bool) {
-        if !isEditing && originalImage != nil {
             renderImage(fullResolution: true)
         }
     }
 
     func resetFilter() {
+        pendingDebounceWorkItem?.cancel()
         selectedFilter = nil
         adjustments = ManualAdjustments()
         filteredImage = originalImage
+    }
+
+    private func scheduleFastRender() {
+        guard originalImage != nil else { return }
+        pendingDebounceWorkItem?.cancel()
+
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                self?.renderImage(fullResolution: false)
+            }
+        }
+        pendingDebounceWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: workItem)
     }
 
     private func renderImage(fullResolution: Bool) {
