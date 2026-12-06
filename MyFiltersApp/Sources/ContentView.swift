@@ -35,9 +35,9 @@ enum VideoExportQuality: String, CaseIterable, Identifiable {
         }
     }
 
-    var presetName: String {
+        var preferredPreset: String {
         switch self {
-        case .originalMatch: return AVAssetExportPresetHighestQuality
+        case .originalMatch: return AVAssetExportPresetHEVCHighestQuality
         case .high1080p: return AVAssetExportPreset1920x1080
         case .standard720p: return AVAssetExportPreset1280x720
         }
@@ -1099,7 +1099,7 @@ struct ContentView: View {
         }
     }
 
-        private func makeFilteredVideoComposition(
+           private func makeFilteredVideoComposition(
         asset: AVAsset,
         filter: BuiltInFilter,
         intensity: Double,
@@ -1127,7 +1127,16 @@ struct ContentView: View {
             }
             request.finish(with: request.sourceImage, context: nil)
         }
-        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(24, targetFPS)))
+
+        if let videoTrack = asset.tracks(withMediaType: .video).first {
+            let transformedSize = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
+            let width = max(1, abs(transformedSize.width))
+            let height = max(1, abs(transformedSize.height))
+            composition.renderSize = CGSize(width: width, height: height)
+        }
+
+        let effectiveFPS = max(24, targetFPS)
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(effectiveFPS))
         return composition
     }
 
