@@ -7,7 +7,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
 import UIKit
-
+import AudioToolbox
 // MARK: - Strings Fallback
 enum AWStrings: String {
     case save = "حفظ"
@@ -46,13 +46,27 @@ enum VideoExportQuality: String, CaseIterable, Identifiable {
 
 // MARK: - Haptics Helper
 enum AppHaptics {
+    private static var isSoundEnabled: Bool {
+        if UserDefaults.standard.object(forKey: "soundEffectsEnabled") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "soundEffectsEnabled")
+    }
+
+    static func tapSound() {
+        guard isSoundEnabled else { return }
+        AudioServicesPlaySystemSound(1104)
+    }
+
     static func selection() {
+        tapSound()
         let generator = UISelectionFeedbackGenerator()
         generator.prepare()
         generator.selectionChanged()
     }
 
     static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        tapSound()
         let generator = UIImpactFeedbackGenerator(style: style)
         generator.prepare()
         generator.impactOccurred()
@@ -1327,7 +1341,7 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var cacheClearedNotice = false
-
+@AppStorage("soundEffectsEnabled") private var soundEffectsEnabled: Bool = true
     private var isDark: Bool {
         (AppAppearanceMode(rawValue: appearanceModeRaw) ?? .dark) == .dark
     }
@@ -1437,7 +1451,10 @@ struct SettingsView: View {
                         }
                     }
                 }
-
+Section("الصوت") {
+    Toggle("أصوات النقرات", isOn: $soundEffectsEnabled)
+        .tint(currentAccent)
+}
                 Section("إدارة التخزين") {
                     Button(role: .destructive) {
                         onClearCache()
