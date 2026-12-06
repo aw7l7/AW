@@ -1195,10 +1195,16 @@ struct ContentView: View {
         }
     }
 
-    private func exportAndSaveVideo(sourceURL: URL, quality: VideoExportQuality) {
+        private func exportAndSaveVideo(sourceURL: URL, quality: VideoExportQuality) {
         isExportingVideo = true
         let asset = AVURLAsset(url: sourceURL)
-        let targetFPS = (quality == .originalMatch) ? sourceFPS : min(sourceFPS, 30)
+        let resolvedFPS: Int
+        if quality == .originalMatch {
+            resolvedFPS = (sourceFPS >= 45) ? 60 : sourceFPS
+        } else {
+            resolvedFPS = min(sourceFPS, 30)
+        }
+
         let composition = makeFilteredVideoComposition(
             asset: asset,
             filter: selectedFilter,
@@ -1206,13 +1212,23 @@ struct ContentView: View {
             brightness: brightness,
             contrast: contrast,
             sharpness: sharpness,
-            targetFPS: targetFPS
+            targetFPS: resolvedFPS
         )
+
+        let compatiblePresets = AVAssetExportSession.exportPresets(compatibleWith: asset)
+        let chosenPreset: String
+        if compatiblePresets.contains(quality.preferredPreset) {
+            chosenPreset = quality.preferredPreset
+        } else if compatiblePresets.contains(AVAssetExportPresetHighestQuality) {
+            chosenPreset = AVAssetExportPresetHighestQuality
+        } else {
+            chosenPreset = AVAssetExportPresetPassthrough
+        }
 
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("AW_Export_\(UUID().uuidString).mp4")
 
-        guard let exporter = AVAssetExportSession(asset: asset, presetName: quality.presetName) else {
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: chosenPreset) else {
             UISaveVideoAtPathToSavedPhotosAlbum(sourceURL.path, nil, nil, nil)
             isExportingVideo = false
             AppHaptics.success()
@@ -1222,7 +1238,7 @@ struct ContentView: View {
 
         exporter.outputURL = outputURL
         exporter.outputFileType = .mp4
-        exporter.videoComposition = composition
+        exporter.videoComposition = (chosenPreset == AVAssetExportPresetPassthrough) ? nil : composition
         exporter.shouldOptimizeForNetworkUse = true
 
         exporter.exportAsynchronously {
@@ -1237,6 +1253,9 @@ struct ContentView: View {
                     AppHaptics.success()
                     self.showToast(AWStrings.savedSuccessfully.rawValue)
                 }
+            }
+        }
+    }
             }
         }
     }
