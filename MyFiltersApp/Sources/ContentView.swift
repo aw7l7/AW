@@ -1257,8 +1257,7 @@ struct ContentView: View {
         }
     }
             }
-        }
-    }
+      
 
     private func clearAppCache() {
         let fm = FileManager.default
