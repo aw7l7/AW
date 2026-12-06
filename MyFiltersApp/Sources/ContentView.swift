@@ -83,25 +83,25 @@ enum BuiltInFilter: String, CaseIterable, Identifiable {
 
     var defaultBrightness: Double {
         switch self {
-        case .a110: return 0.05
-        case .v510: return 0.04
-        case .m410: return -0.03
+        case .a110: return 0.04
+        case .v510: return 0.03
+        case .m410: return -0.02
         default: return 0.0
         }
     }
 
     var defaultContrast: Double {
         switch self {
-        case .m410: return 1.20
+        case .m410: return 1.18
         case .c600: return 1.15
-        case .v500: return 0.95
+        case .v500: return 0.96
         default: return 1.0
         }
     }
 
     var defaultSharpness: Double {
         switch self {
-        case .a200, .m410, .c600: return 0.25
+        case .a200, .m410, .c600: return 0.20
         default: return 0.0
         }
     }
@@ -117,22 +117,26 @@ struct FilterPresetState: Equatable {
 // MARK: - Fast Non-Accumulating Filter Engine
 final class FilterProcessor {
     static let shared = FilterProcessor()
-    private let context = CIContext(options: [.useSoftwareRenderer: false])
+    private let context = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: true])
 
     private init() {}
 
-    func makePreviewSource(from original: UIImage, maxDimension: CGFloat = 960) -> UIImage {
+    func makePreviewSource(from original: UIImage, maxDimension: CGFloat = 720) -> UIImage {
         let size = original.size
         let maxSide = max(size.width, size.height)
-        guard maxSide > maxDimension, maxSide > 0 else { return original }
+        guard maxSide > maxDimension, maxSide > 0 else {
+            return normalizeOrientation(original)
+        }
 
         let scale = maxDimension / maxSide
-        let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let targetSize = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1.0
+        format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let normalized = normalizeOrientation(original)
         return renderer.image { _ in
-            original.draw(in: CGRect(origin: .zero, size: targetSize))
+            normalized.draw(in: CGRect(origin: .zero, size: targetSize))
         }
     }
 
@@ -148,11 +152,12 @@ final class FilterProcessor {
         guard let cgImage = normalizedSource.cgImage else { return normalizedSource }
 
         let baseCI = CIImage(cgImage: cgImage)
+        let extent = baseCI.extent
 
-        // 1. تطبيق الفلتر المختار على الصورة الأصلية فقط (بدون تراكم فلاتر سابقة)
+        // تطبيق الفلتر المختار على الصورة الأصلية فقط (استبدال كامل وليس تراكم)
         let filteredCI = applyBaseFilter(filter, to: baseCI, intensity: intensity)
 
-        // 2. تطبيق السطوع والتباين
+        // تطبيق السطوع والتباين والتشبع
         let colorControls = CIFilter.colorControls()
         colorControls.inputImage = filteredCI
         colorControls.brightness = Float(brightness)
@@ -161,22 +166,21 @@ final class FilterProcessor {
 
         var currentCI = colorControls.outputImage ?? filteredCI
 
-        // 3. تطبيق الحدة بشكل خفيف وسريع
-        if abs(sharpness) > 0.001 {
+        // تطبيق الحدة بشكل خفيف ومباشر
+        if sharpness > 0.002 {
             let sharpen = CIFilter.sharpenLuminance()
             sharpen.inputImage = currentCI
-            sharpen.sharpness = Float(max(0.0, sharpness * 1.2))
+            sharpen.sharpness = Float(sharpness * 1.0)
             if let sharpened = sharpen.outputImage {
                 currentCI = sharpened
             }
         }
 
-        let extent = baseCI.extent
         guard let outputCG = context.createCGImage(currentCI.cropped(to: extent), from: extent) else {
             return normalizedSource
         }
 
-        return UIImage(cgImage: outputCG, scale: normalizedSource.scale, orientation: .up)
+        return UIImage(cgImage: outputCG, scale: 1.0, orientation: .up)
     }
 
     private func applyBaseFilter(_ filter: BuiltInFilter, to image: CIImage, intensity: Double) -> CIImage {
@@ -187,23 +191,23 @@ final class FilterProcessor {
         case .a100:
             let cc = CIFilter.colorControls()
             cc.inputImage = styled
-            cc.saturation = 1.05
-            cc.contrast = 1.03
+            cc.saturation = 1.04
+            cc.contrast = 1.02
             styled = cc.outputImage ?? styled
 
         case .a110:
             let cc = CIFilter.colorControls()
             cc.inputImage = styled
-            cc.brightness = 0.03
+            cc.brightness = 0.02
             cc.contrast = 1.05
-            cc.saturation = 1.08
+            cc.saturation = 1.10
             styled = cc.outputImage ?? styled
 
         case .a200:
             let cc = CIFilter.colorControls()
             cc.inputImage = styled
-            cc.contrast = 1.10
-            cc.saturation = 1.04
+            cc.contrast = 1.12
+            cc.saturation = 1.06
             styled = cc.outputImage ?? styled
 
         case .f300:
@@ -213,17 +217,21 @@ final class FilterProcessor {
             }
 
         case .f310:
+            if let f = CIFilter(name: "CIPhotoEffectProcess") {
+                f.setValue(styled, forKey: kCIInputImageKey)
+                styled = f.outputImage ?? styled
+            }
             let temp = CIFilter.temperatureAndTint()
             temp.inputImage = styled
             temp.neutral = CIVector(x: 6500, y: 0)
-            temp.targetNeutral = CIVector(x: 5200, y: 12)
+            temp.targetNeutral = CIVector(x: 5000, y: 15)
             styled = temp.outputImage ?? styled
 
         case .f320:
             let temp = CIFilter.temperatureAndTint()
             temp.inputImage = styled
             temp.neutral = CIVector(x: 6500, y: 0)
-            temp.targetNeutral = CIVector(x: 7800, y: -8)
+            temp.targetNeutral = CIVector(x: 8200, y: -12)
             styled = temp.outputImage ?? styled
 
         case .m400:
@@ -241,39 +249,36 @@ final class FilterProcessor {
         case .v500:
             if let f = CIFilter(name: "CISepiaTone") {
                 f.setValue(styled, forKey: kCIInputImageKey)
-                f.setValue(0.55, forKey: kCIInputIntensityKey)
+                f.setValue(0.65, forKey: kCIInputIntensityKey)
                 styled = f.outputImage ?? styled
             }
 
         case .v510:
+            if let f = CIFilter(name: "CIPhotoEffectFade") {
+                f.setValue(styled, forKey: kCIInputImageKey)
+                styled = f.outputImage ?? styled
+            }
             let temp = CIFilter.temperatureAndTint()
             temp.inputImage = styled
             temp.neutral = CIVector(x: 6500, y: 0)
-            temp.targetNeutral = CIVector(x: 5400, y: 18)
-            let cc = CIFilter.colorControls()
-            cc.inputImage = temp.outputImage ?? styled
-            cc.brightness = 0.02
-            cc.contrast = 0.97
-            styled = cc.outputImage ?? styled
+            temp.targetNeutral = CIVector(x: 5200, y: 18)
+            styled = temp.outputImage ?? styled
 
         case .c600:
+            if let f = CIFilter(name: "CIPhotoEffectTransfer") {
+                f.setValue(styled, forKey: kCIInputImageKey)
+                styled = f.outputImage ?? styled
+            }
             let cc = CIFilter.colorControls()
             cc.inputImage = styled
-            cc.contrast = 1.18
+            cc.contrast = 1.15
             cc.saturation = 1.15
-            if let vig = CIFilter(name: "CIVignette") {
-                vig.setValue(cc.outputImage ?? styled, forKey: kCIInputImageKey)
-                vig.setValue(0.8, forKey: kCIInputIntensityKey)
-                vig.setValue(1.5, forKey: kCIInputRadiusKey)
-                styled = vig.outputImage ?? styled
-            }
+            styled = cc.outputImage ?? styled
         }
 
-        // مزج الفلتر مع الصورة الأصلية حسب شدة الفلتر (وليس فوق فلتر سابق)
         if clampedIntensity < 0.999 {
             let blend = CIFilter.sourceOverCompositing()
-            let alphaFilter = CIFilter(name: "CIColorMatrix")
-            if let alphaFilter {
+            if let alphaFilter = CIFilter(name: "CIColorMatrix") {
                 alphaFilter.setValue(styled, forKey: kCIInputImageKey)
                 alphaFilter.setValue(CIVector(x: 0, y: 0, z: 0, w: clampedIntensity), forKey: "inputAVector")
                 styled = alphaFilter.outputImage ?? styled
@@ -286,10 +291,11 @@ final class FilterProcessor {
         return styled
     }
 
-    private func normalizeOrientation(_ image: UIImage) -> UIImage {
+    func normalizeOrientation(_ image: UIImage) -> UIImage {
         guard image.imageOrientation != .up else { return image }
         let format = UIGraphicsImageRendererFormat.default()
-        format.scale = image.scale
+        format.scale = 1.0
+        format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: image.size))
@@ -299,9 +305,14 @@ final class FilterProcessor {
 // MARK: - Main View
 struct ContentView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedVideoItem: PhotosPickerItem?
+
     @State private var originalImage: UIImage?
     @State private var previewSourceImage: UIImage?
     @State private var displayedImage: UIImage?
+
+    @State private var videoURL: URL?
+    @State private var videoPlayer: AVPlayer?
 
     @State private var selectedFilter: BuiltInFilter = .a100
     @State private var filterStates: [BuiltInFilter: FilterPresetState] = [:]
@@ -312,19 +323,20 @@ struct ContentView: View {
     @State private var sharpness: Double = BuiltInFilter.a100.defaultSharpness
 
     @State private var isComparing = false
+    @State private var isRendering = false
     @State private var statusMessage: String?
     @State private var showSettings = false
 
-    private let renderQueue = DispatchQueue(label: "com.myfiltersapp.aw.render", qos: .userInteractive)
-    @State private var renderWorkItem: DispatchWorkItem?
+    private let renderQueue = DispatchQueue(label: "com.myfiltersapp.aw.fastrender", qos: .userInteractive)
+    @State private var renderGeneration: Int = 0
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 topBar
-                imagePreviewArea
+                mediaPreviewArea
                 slidersSection
                 filterStrip
             }
@@ -343,6 +355,16 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: selectedVideoItem) { newItem in
+            guard let newItem else { return }
+            Task {
+                if let movie = try? await newItem.loadTransferable(type: VideoTransferable.self) {
+                    await MainActor.run {
+                        loadNewVideo(movie.url)
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -350,14 +372,14 @@ struct ContentView: View {
 
     // MARK: - Top Bar
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button {
                 showSettings = true
             } label: {
                 Label(AWStrings.settings.rawValue, systemImage: "gearshape")
                     .font(.caption.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
                     .background(Color.white.opacity(0.12))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
@@ -366,9 +388,19 @@ struct ContentView: View {
             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                 Label(AWStrings.selectImage.rawValue, systemImage: "photo")
                     .font(.caption.bold())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
                     .background(Color.blue)
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
+            }
+
+            PhotosPicker(selection: $selectedVideoItem, matching: .videos) {
+                Label(AWStrings.selectVideo.rawValue, systemImage: "video")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color.purple.opacity(0.85))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
             }
@@ -378,8 +410,8 @@ struct ContentView: View {
             } label: {
                 Label(AWStrings.undo.rawValue, systemImage: "arrow.uturn.backward")
                     .font(.caption.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
                     .background(Color.white.opacity(0.12))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
@@ -388,27 +420,30 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                saveImage()
+                saveMedia()
             } label: {
                 Label(AWStrings.save.rawValue, systemImage: "square.and.arrow.down")
                     .font(.caption.bold())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
                     .background(Color.green.opacity(0.85))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
             }
-            .disabled(originalImage == nil)
+            .disabled(originalImage == nil && videoURL == nil)
         }
     }
 
     // MARK: - Preview Area
-    private var imagePreviewArea: some View {
+    private var mediaPreviewArea: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
                 .fill(Color.white.opacity(0.05))
 
-            if let imageToShow = isComparing ? originalImage : (displayedImage ?? originalImage) {
+            if let player = videoPlayer {
+                VideoPlayer(player: player)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let imageToShow = isComparing ? originalImage : (displayedImage ?? originalImage) {
                 Image(uiImage: imageToShow)
                     .resizable()
                     .scaledToFit()
@@ -425,21 +460,23 @@ struct ContentView: View {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.largeTitle)
                         .foregroundColor(.gray)
-                    Text(AWStrings.selectImage.rawValue)
+                    Text("اختر صورة أو فيديو للبدء")
                         .foregroundColor(.gray)
                         .font(.subheadline)
                 }
             }
 
             VStack {
-                Text("اضغط مطوّلاً للمقارنة")
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.65))
-                    .foregroundColor(.white)
-                    .clipShape(Capsule())
-                    .padding(.top, 8)
+                if videoPlayer == nil {
+                    Text("اضغط مطوّلاً للمقارنة")
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.65))
+                        .foregroundColor(.white)
+                        .clipShape(Capsule())
+                        .padding(.top, 8)
+                }
 
                 Spacer()
 
@@ -448,7 +485,7 @@ struct ContentView: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.8))
+                        .background(Color.black.opacity(0.82))
                         .foregroundColor(.white)
                         .clipShape(Capsule())
                         .padding(.bottom, 8)
@@ -460,7 +497,7 @@ struct ContentView: View {
 
     // MARK: - Sliders
     private var slidersSection: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             adjustmentRow(
                 title: "الشدة",
                 value: $intensity,
@@ -470,7 +507,7 @@ struct ContentView: View {
             adjustmentRow(
                 title: "السطوع",
                 value: $brightness,
-                range: -0.5...0.5,
+                range: -0.45...0.45,
                 displayText: "\(Int(round(brightness * 100)))%"
             )
             adjustmentRow(
@@ -486,7 +523,7 @@ struct ContentView: View {
                 displayText: "\(Int(round(sharpness * 100)))%"
             )
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
     private func adjustmentRow(
@@ -506,14 +543,13 @@ struct ContentView: View {
                 in: range,
                 onEditingChanged: { editing in
                     persistCurrentState()
-                    // عند السحب نستخدم المعاينة السريعة، وعند الإفلات نحدث بالدقة الكاملة
-                    scheduleRender(isDragging: editing)
+                    triggerRender(isDragging: editing)
                 }
             )
             .tint(.orange)
             .onChange(of: value.wrappedValue) { _ in
                 persistCurrentState()
-                scheduleRender(isDragging: true)
+                triggerRender(isDragging: true)
             }
 
             Text(displayText)
@@ -565,10 +601,26 @@ struct ContentView: View {
 
     // MARK: - Actions & Rendering
     private func loadNewImage(_ image: UIImage) {
-        originalImage = image
-        previewSourceImage = FilterProcessor.shared.makePreviewSource(from: image, maxDimension: 960)
+        videoURL = nil
+        videoPlayer?.pause()
+        videoPlayer = nil
+
+        let normalized = FilterProcessor.shared.normalizeOrientation(image)
+        originalImage = normalized
+        previewSourceImage = FilterProcessor.shared.makePreviewSource(from: normalized, maxDimension: 720)
         filterStates.removeAll()
         selectFilter(.a100)
+    }
+
+    private func loadNewVideo(_ url: URL) {
+        originalImage = nil
+        previewSourceImage = nil
+        displayedImage = nil
+        videoURL = url
+        let player = AVPlayer(url: url)
+        videoPlayer = player
+        player.play()
+        applyVideoFilter()
     }
 
     private func selectFilter(_ filter: BuiltInFilter) {
@@ -583,7 +635,12 @@ struct ContentView: View {
         brightness = state.brightness
         contrast = state.contrast
         sharpness = state.sharpness
-        scheduleRender(isDragging: false)
+
+        if videoURL != nil {
+            applyVideoFilter()
+        } else {
+            triggerRender(isDragging: false)
+        }
     }
 
     private func resetCurrentFilterToDefault() {
@@ -598,7 +655,12 @@ struct ContentView: View {
         brightness = defaultState.brightness
         contrast = defaultState.contrast
         sharpness = defaultState.sharpness
-        scheduleRender(isDragging: false)
+
+        if videoURL != nil {
+            applyVideoFilter()
+        } else {
+            triggerRender(isDragging: false)
+        }
     }
 
     private func persistCurrentState() {
@@ -610,19 +672,24 @@ struct ContentView: View {
         )
     }
 
-    private func scheduleRender(isDragging: Bool) {
+    private func triggerRender(isDragging: Bool) {
+        if videoURL != nil {
+            applyVideoFilter()
+            return
+        }
+
         guard let fullSource = originalImage else { return }
         let source = isDragging ? (previewSourceImage ?? fullSource) : fullSource
 
+        renderGeneration += 1
+        let currentGen = renderGeneration
         let currentFilter = selectedFilter
         let currentIntensity = intensity
         let currentBrightness = brightness
         let currentContrast = contrast
         let currentSharpness = sharpness
 
-        renderWorkItem?.cancel()
-
-        let workItem = DispatchWorkItem {
+        renderQueue.async {
             let rendered = FilterProcessor.shared.render(
                 sourceImage: source,
                 filter: currentFilter,
@@ -632,28 +699,107 @@ struct ContentView: View {
                 sharpness: currentSharpness
             )
             DispatchQueue.main.async {
+                guard currentGen == self.renderGeneration else { return }
                 self.displayedImage = rendered
             }
         }
-
-        renderWorkItem = workItem
-        renderQueue.asyncAfter(deadline: .now() + (isDragging ? 0.015 : 0.0), execute: workItem)
     }
 
-    private func saveImage() {
+    private func applyVideoFilter() {
+        guard let url = videoURL else { return }
+        let asset = AVURLAsset(url: url)
+        let currentFilter = selectedFilter
+        let currentIntensity = intensity
+        let currentBrightness = brightness
+        let currentContrast = contrast
+        let currentSharpness = sharpness
+
+        let composition = AVVideoComposition(asset: asset) { request in
+            let sourceCI = request.sourceImage.clampedToExtent()
+            let dummyUI = UIImage(ciImage: sourceCI)
+            if let cg = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(sourceCI, from: request.sourceImage.extent) {
+                let frameUI = UIImage(cgImage: cg)
+                let filteredUI = FilterProcessor.shared.render(
+                    sourceImage: frameUI,
+                    filter: currentFilter,
+                    intensity: currentIntensity,
+                    brightness: currentBrightness,
+                    contrast: currentContrast,
+                    sharpness: currentSharpness
+                )
+                if let outCG = filteredUI.cgImage {
+                    request.finish(with: CIImage(cgImage: outCG), context: nil)
+                    return
+                }
+            }
+            _ = dummyUI
+            request.finish(with: request.sourceImage, context: nil)
+        }
+
+        let item = AVPlayerItem(asset: asset)
+        item.videoComposition = composition
+        if let player = videoPlayer {
+            player.replaceCurrentItem(with: item)
+            player.play()
+        } else {
+            let player = AVPlayer(playerItem: item)
+            videoPlayer = player
+            player.play()
+        }
+    }
+
+    private func saveMedia() {
+        if let url = videoURL {
+            UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
+            statusMessage = AWStrings.savedSuccessfully.rawValue
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                statusMessage = nil
+            }
+            return
+        }
+
         guard let originalImage else { return }
-        let finalImage = FilterProcessor.shared.render(
-            sourceImage: originalImage,
-            filter: selectedFilter,
-            intensity: intensity,
-            brightness: brightness,
-            contrast: contrast,
-            sharpness: sharpness
-        )
-        UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
-        statusMessage = AWStrings.savedSuccessfully.rawValue
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            statusMessage = nil
+        isRendering = true
+        let currentFilter = selectedFilter
+        let currentIntensity = intensity
+        let currentBrightness = brightness
+        let currentContrast = contrast
+        let currentSharpness = sharpness
+
+        renderQueue.async {
+            let finalImage = FilterProcessor.shared.render(
+                sourceImage: originalImage,
+                filter: currentFilter,
+                intensity: currentIntensity,
+                brightness: currentBrightness,
+                contrast: currentContrast,
+                sharpness: currentSharpness
+            )
+            DispatchQueue.main.async {
+                UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
+                self.isRendering = false
+                self.statusMessage = AWStrings.savedSuccessfully.rawValue
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    self.statusMessage = nil
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Video Transferable Helper
+struct VideoTransferable: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(received.file.pathExtension.isEmpty ? "mp4" : received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: tempURL)
+            return Self(url: tempURL)
         }
     }
 }
@@ -666,9 +812,10 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section("حول التطبيق") {
-                    Text("AW Filters")
-                    Text("تبديل فوري للفلاتر ومعالجة سريعة للسطوع والحدة.")
-                        .font(.caption)
+                    Text("صُنع في الرويضة")
+                        .font(.headline)
+                    Text("رقم الإصدار 717")
+                        .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
             }
