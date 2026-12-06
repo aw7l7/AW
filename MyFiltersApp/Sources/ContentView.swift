@@ -332,7 +332,7 @@ struct ContentView: View {
             .padding(.vertical, 8)
         }
         .environment(\.layoutDirection, .rightToLeft)
-        .onChange(of: selectedPhotoItem) { _, newItem in
+        .onChange(of: selectedPhotoItem) { newItem in
             guard let newItem else { return }
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
@@ -511,7 +511,7 @@ struct ContentView: View {
                 }
             )
             .tint(.orange)
-            .onChange(of: value.wrappedValue) { _, _ in
+            .onChange(of: value.wrappedValue) { _ in
                 persistCurrentState()
                 scheduleRender(isDragging: true)
             }
