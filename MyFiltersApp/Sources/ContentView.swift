@@ -1147,4 +1147,275 @@ class FilterManager: ObservableObject {
 // MARK: - Preview View
 struct PreviewView: View {
     let displayImage: UIImage?
-    @Binding var
+    @Binding var selectedVideo: URL?
+    let selectedFilter: BuiltInFilter?
+    let filterIntensity: Double
+    let adjustments: ManualAdjustments
+    @Binding var isComparingOriginal: Bool
+
+    var body: some View {
+        ZStack {
+            if let image = displayImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .cornerRadius(12)
+                    .onLongPressGesture(
+                        minimumDuration: 0.1,
+                        maximumDistance: 50,
+                        pressing: { pressing in
+                            isComparingOriginal = pressing
+                        },
+                        perform: {}
+                    )
+            } else if let videoURL = selectedVideo {
+                VideoPreview(
+                    url: videoURL,
+                    selectedFilter: selectedFilter,
+                    filterIntensity: filterIntensity,
+                    adjustments: adjustments
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .cornerRadius(12)
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 56))
+                        .foregroundColor(.gray)
+                    Text("اختر صورة أو فيديو للبدء")
+                        .font(.subheadline)
+                        .foregroundColor(.gray)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white.opacity(0.06))
+        .cornerRadius(14)
+    }
+}
+
+// MARK: - Video Preview (Smooth Playback + Visual Filter Overlay)
+struct VideoPreview: View {
+    let url: URL
+    let selectedFilter: BuiltInFilter?
+    let filterIntensity: Double
+    let adjustments: ManualAdjustments
+
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            if let player = player {
+                VideoPlayer(player: player)
+                    .brightness(adjustments.brightness * 0.45)
+                    .contrast(adjustments.contrast)
+                    .overlay(filterTintOverlay.allowsHitTesting(false))
+                    .onDisappear { player.pause() }
+            } else {
+                ProgressView()
+                    .tint(.white)
+            }
+        }
+        .onAppear {
+            let newPlayer = AVPlayer(url: url)
+            self.player = newPlayer
+            newPlayer.play()
+        }
+        .onChange(of: url) { newURL in
+            player?.pause()
+            let newPlayer = AVPlayer(url: newURL)
+            self.player = newPlayer
+            newPlayer.play()
+        }
+    }
+
+    @ViewBuilder
+    private var filterTintOverlay: some View {
+        if let filter = selectedFilter, filterIntensity > 0.001 {
+            let alpha = min(0.6, filterIntensity * 0.48)
+            switch filter {
+            case .a100, .f300, .f320, .v500, .v510:
+                Color.orange.opacity(alpha * 0.55).blendMode(.softLight)
+            case .a110, .f310:
+                Color.yellow.opacity(alpha * 0.45).blendMode(.softLight)
+            case .a200, .c600:
+                Color.blue.opacity(alpha * 0.6).blendMode(.softLight)
+            case .m400, .m410:
+                Color.gray.opacity(alpha * 0.45).blendMode(.saturation)
+            }
+        }
+    }
+}
+
+// MARK: - Photo Picker
+struct PhotoPicker: UIViewControllerRepresentable {
+    @Binding var selectedImage: UIImage?
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        config.preferredAssetRepresentationMode = .current
+
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: PhotoPicker
+        init(_ parent: PhotoPicker) { self.parent = parent }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+            guard let provider = results.first?.itemProvider,
+                  provider.canLoadObject(ofClass: UIImage.self) else { return }
+
+            provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
+                guard let image = object as? UIImage else { return }
+                DispatchQueue.main.async {
+                    self?.parent.selectedImage = image
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Video Picker
+struct VideoPicker: UIViewControllerRepresentable {
+    @Binding var selectedVideo: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .videos
+        config.selectionLimit = 1
+
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let parent: VideoPicker
+        init(_ parent: VideoPicker) { self.parent = parent }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.dismiss()
+            guard let provider = results.first?.itemProvider else { return }
+
+            let movieType = UTType.movie.identifier
+            if provider.hasItemConformingToTypeIdentifier(movieType) {
+                provider.loadFileRepresentation(forTypeIdentifier: movieType) { url, _ in
+                    guard let url = url else { return }
+                    let tempURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(UUID().uuidString)
+                        .appendingPathExtension(url.pathExtension.isEmpty ? "mov" : url.pathExtension)
+                    do {
+                        try? FileManager.default.removeItem(at: tempURL)
+                        try FileManager.default.copyItem(at: url, to: tempURL)
+                        DispatchQueue.main.async {
+                            self.parent.selectedVideo = tempURL
+                        }
+                    } catch {
+                        print("Error copying video: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Settings View (Cache Only)
+struct SettingsView: View {
+    let activeVideoURL: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var cacheSizeText = "جاري الحساب..."
+    @State private var showClearedAlert = false
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section(header: Text("التخزين المؤقت")) {
+                    HStack {
+                        Text("حجم الكاش الحالي")
+                        Spacer()
+                        Text(cacheSizeText)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Button(role: .destructive) {
+                        clearCache()
+                    } label: {
+                        Label("مسح الكاش", systemImage: "trash")
+                    }
+                }
+
+                Section {
+                    HStack {
+                        Spacer()
+                        Text("صُنع بحُب احمد السهلي")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                }
+            }
+            .navigationTitle(AWStrings.settings.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("تم") { dismiss() }
+                }
+            }
+            .onAppear {
+                refreshCacheSize()
+            }
+            .alert("مسح الكاش", isPresented: $showClearedAlert) {
+                Button("موافق", role: .cancel) { }
+            } message: {
+                Text("تم مسح الملفات المؤقتة بنجاح.")
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func refreshCacheSize() {
+        let tempDir = FileManager.default.temporaryDirectory
+        let totalBytes = (try? FileManager.default.contentsOfDirectory(
+            at: tempDir,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ))?.reduce(Int64(0)) { sum, fileURL in
+            let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return sum + Int64(size)
+        } ?? 0
+
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        cacheSizeText = formatter.string(fromByteCount: totalBytes)
+    }
+
+    private func clearCache() {
+        let tempDir = FileManager.default.temporaryDirectory
+        if let files = try? FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil) {
+            for file in files {
+                if file == activeVideoURL { continue }
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        refreshCacheSize()
+        showClearedAlert = true
+    }
+}
