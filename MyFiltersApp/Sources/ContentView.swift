@@ -572,7 +572,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Preview Area with Split & Hold Comparison
+    // MARK: - Preview Area with Smooth Split Drag & Hold Comparison
     private var mediaPreviewArea: some View {
         GeometryReader { geo in
             ZStack {
@@ -589,62 +589,73 @@ struct ContentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 } else if let edited = displayedImage ?? originalImage {
                     let base = originalImage ?? edited
+                    let containerSize = geo.size
+                    let fittedRect = aspectFitRect(imageSize: edited.size, in: containerSize)
+                    let dividerX = fittedRect.minX + (fittedRect.width * splitFraction)
 
                     ZStack {
                         Image(uiImage: isComparing ? base : edited)
                             .resizable()
                             .scaledToFit()
+                            .frame(width: containerSize.width, height: containerSize.height)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
 
                         if splitCompareEnabled && !isComparing {
                             Image(uiImage: base)
                                 .resizable()
                                 .scaledToFit()
+                                .frame(width: containerSize.width, height: containerSize.height)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                                .mask(
-                                    HStack(spacing: 0) {
-                                        Rectangle()
-                                            .frame(width: max(0, geo.size.width * splitFraction))
-                                        Spacer(minLength: 0)
-                                    }
-                                )
+                                .mask(alignment: .leading) {
+                                    Rectangle()
+                                        .frame(
+                                            width: max(0, dividerX),
+                                            height: containerSize.height
+                                        )
+                                }
 
-                            // خط الفاصل التفاعلي للمقارنة
-                            let dividerX = geo.size.width * splitFraction
                             ZStack {
                                 Rectangle()
-                                    .fill(Color.white.opacity(0.9))
-                                    .frame(width: 2)
+                                    .fill(Color.white)
+                                    .frame(width: 2.5, height: fittedRect.height)
+                                    .shadow(color: .black.opacity(0.45), radius: 2)
 
                                 Circle()
                                     .fill(accentTheme.accentColor)
-                                    .frame(width: 28, height: 28)
+                                    .frame(width: 34, height: 34)
+                                    .overlay {
+                                        Circle()
+                                            .stroke(Color.white, lineWidth: 1.5)
+                                    }
                                     .overlay {
                                         Image(systemName: "arrow.left.and.right")
-                                            .font(.caption2.bold())
+                                            .font(.caption.bold())
                                             .foregroundColor(.white)
                                     }
-                                    .shadow(radius: 3)
+                                    .shadow(color: .black.opacity(0.4), radius: 4)
                             }
-                            .position(x: dividerX, y: geo.size.height / 2)
+                            .position(x: dividerX, y: fittedRect.midY)
+                            .contentShape(Rectangle().size(width: 64, height: fittedRect.height))
                             .gesture(
-                                DragGesture()
+                                DragGesture(minimumDistance: 0, coordinateSpace: .local)
                                     .onChanged { value in
-                                        let ratio = value.location.x / max(1, geo.size.width)
-                                        splitFraction = min(0.92, max(0.08, ratio))
+                                        let clampedX = min(fittedRect.maxX, max(fittedRect.minX, value.location.x))
+                                        let width = max(1, fittedRect.width)
+                                        splitFraction = min(0.95, max(0.05, (clampedX - fittedRect.minX) / width))
                                     }
                             )
                         }
                     }
-                    .onLongPressGesture(
-                        minimumDuration: 0.08,
-                        pressing: { pressing in
-                            if pressing != isComparing {
-                                AppHaptics.selection()
-                                isComparing = pressing
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.25)
+                            .onEnded { _ in
+                                if !splitCompareEnabled {
+                                    AppHaptics.selection()
+                                    withAnimation(.easeInOut(duration: 0.12)) {
+                                        isComparing.toggle()
+                                    }
+                                }
                             }
-                        },
-                        perform: {}
                     )
                 } else {
                     VStack(spacing: 8) {
@@ -660,18 +671,27 @@ struct ContentView: View {
                 VStack {
                     if videoPlayer == nil && originalImage != nil {
                         HStack(spacing: 8) {
-                            Text("اضغط مطوّلاً للمقارنة")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color.black.opacity(0.65))
-                                .foregroundColor(.white)
-                                .clipShape(Capsule())
+                            if !splitCompareEnabled {
+                                Button {
+                                    AppHaptics.selection()
+                                    isComparing.toggle()
+                                } label: {
+                                    Text(isComparing ? "عرض المعدّل" : "مقارنة سريعة")
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isComparing ? accentTheme.accentColor : Color.black.opacity(0.72))
+                                        .foregroundColor(.white)
+                                        .clipShape(Capsule())
+                                }
+                            }
 
                             Button {
                                 AppHaptics.selection()
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     splitCompareEnabled.toggle()
+                                    isComparing = false
+                                    splitFraction = 0.5
                                 }
                             } label: {
                                 HStack(spacing: 4) {
@@ -680,8 +700,8 @@ struct ContentView: View {
                                 }
                                 .font(.caption2.bold())
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(splitCompareEnabled ? accentTheme.accentColor : Color.black.opacity(0.65))
+                                .padding(.vertical, 5)
+                                .background(splitCompareEnabled ? accentTheme.accentColor : Color.black.opacity(0.72))
                                 .foregroundColor(.white)
                                 .clipShape(Capsule())
                             }
@@ -706,6 +726,19 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func aspectFitRect(imageSize: CGSize, in containerSize: CGSize) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0,
+              containerSize.width > 0, containerSize.height > 0 else {
+            return CGRect(origin: .zero, size: containerSize)
+        }
+        let scale = min(containerSize.width / imageSize.width, containerSize.height / imageSize.height)
+        let width = imageSize.width * scale
+        let height = imageSize.height * scale
+        let x = (containerSize.width - width) / 2
+        let y = (containerSize.height - height) / 2
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     // MARK: - Active Filter Badge
