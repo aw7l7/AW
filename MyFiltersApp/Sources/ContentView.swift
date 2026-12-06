@@ -41,29 +41,35 @@ enum FilmFilterEngine {
 
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
-        temp.neutral = CIVector(x: 7100, y: 0)
-        temp.targetNeutral = CIVector(x: 6500, y: 2)
+        temp.neutral = CIVector(x: 7850, y: -2)
+        temp.targetNeutral = CIVector(x: 6500, y: 5)
         current = temp.outputImage ?? current
 
         let hs = CIFilter.highlightShadowAdjust()
         hs.inputImage = current
-        hs.highlightAmount = 0.88
-        hs.shadowAmount = 0.18
+        hs.highlightAmount = 0.78
+        hs.shadowAmount = 0.28
         current = hs.outputImage ?? current
 
         let curve = CIFilter.toneCurve()
         curve.inputImage = current
-        curve.point0 = CGPoint(x: 0.0, y: 0.03)
-        curve.point1 = CGPoint(x: 0.25, y: 0.24)
-        curve.point2 = CGPoint(x: 0.50, y: 0.51)
-        curve.point3 = CGPoint(x: 0.75, y: 0.76)
-        curve.point4 = CGPoint(x: 1.0, y: 0.97)
+        curve.point0 = CGPoint(x: 0.0, y: 0.05)
+        curve.point1 = CGPoint(x: 0.25, y: 0.22)
+        curve.point2 = CGPoint(x: 0.50, y: 0.53)
+        curve.point3 = CGPoint(x: 0.75, y: 0.79)
+        curve.point4 = CGPoint(x: 1.0, y: 0.96)
         current = curve.outputImage ?? current
 
         let vibrance = CIFilter.vibrance()
         vibrance.inputImage = current
-        vibrance.amount = 0.18
+        vibrance.amount = 0.34
         current = vibrance.outputImage ?? current
+
+        let color = CIFilter.colorControls()
+        color.inputImage = current
+        color.saturation = 1.12
+        color.contrast = 1.10
+        current = color.outputImage ?? current
 
         return current
     }
@@ -73,34 +79,34 @@ enum FilmFilterEngine {
 
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
-        temp.neutral = CIVector(x: 6800, y: -3)
-        temp.targetNeutral = CIVector(x: 6500, y: 0)
+        temp.neutral = CIVector(x: 7200, y: -5)
+        temp.targetNeutral = CIVector(x: 6500, y: 2)
         current = temp.outputImage ?? current
 
         let curve = CIFilter.toneCurve()
         curve.inputImage = current
-        curve.point0 = CGPoint(x: 0.0, y: 0.04)
-        curve.point1 = CGPoint(x: 0.25, y: 0.22)
+        curve.point0 = CGPoint(x: 0.0, y: 0.06)
+        curve.point1 = CGPoint(x: 0.25, y: 0.19)
         curve.point2 = CGPoint(x: 0.50, y: 0.50)
-        curve.point3 = CGPoint(x: 0.75, y: 0.78)
-        curve.point4 = CGPoint(x: 1.0, y: 0.96)
+        curve.point3 = CGPoint(x: 0.75, y: 0.81)
+        curve.point4 = CGPoint(x: 1.0, y: 0.95)
         current = curve.outputImage ?? current
 
         let vibrance = CIFilter.vibrance()
         vibrance.inputImage = current
-        vibrance.amount = 0.22
+        vibrance.amount = 0.36
         current = vibrance.outputImage ?? current
 
         let color = CIFilter.colorControls()
         color.inputImage = current
-        color.saturation = 0.96
-        color.contrast = 1.04
+        color.saturation = 1.08
+        color.contrast = 1.14
         current = color.outputImage ?? current
 
         let vignette = CIFilter.vignette()
         vignette.inputImage = current
-        vignette.intensity = 0.28
-        vignette.radius = 1.9
+        vignette.intensity = 0.45
+        vignette.radius = 1.65
         current = vignette.outputImage ?? current
 
         return current
@@ -111,35 +117,35 @@ enum FilmFilterEngine {
 
         let temp = CIFilter.temperatureAndTint()
         temp.inputImage = current
-        temp.neutral = CIVector(x: 5650, y: 0)
-        temp.targetNeutral = CIVector(x: 6500, y: -3)
+        temp.neutral = CIVector(x: 4950, y: 2)
+        temp.targetNeutral = CIVector(x: 6500, y: -6)
         current = temp.outputImage ?? current
 
         let hs = CIFilter.highlightShadowAdjust()
         hs.inputImage = current
-        hs.highlightAmount = 0.85
-        hs.shadowAmount = 0.12
+        hs.highlightAmount = 0.76
+        hs.shadowAmount = 0.05
         current = hs.outputImage ?? current
 
         let curve = CIFilter.toneCurve()
         curve.inputImage = current
-        curve.point0 = CGPoint(x: 0.0, y: 0.06)
-        curve.point1 = CGPoint(x: 0.25, y: 0.23)
-        curve.point2 = CGPoint(x: 0.50, y: 0.48)
-        curve.point3 = CGPoint(x: 0.75, y: 0.74)
-        curve.point4 = CGPoint(x: 1.0, y: 0.94)
+        curve.point0 = CGPoint(x: 0.0, y: 0.08)
+        curve.point1 = CGPoint(x: 0.25, y: 0.20)
+        curve.point2 = CGPoint(x: 0.50, y: 0.46)
+        curve.point3 = CGPoint(x: 0.75, y: 0.72)
+        curve.point4 = CGPoint(x: 1.0, y: 0.92)
         current = curve.outputImage ?? current
 
         let color = CIFilter.colorControls()
         color.inputImage = current
-        color.saturation = 0.82
-        color.contrast = 1.06
+        color.saturation = 0.72
+        color.contrast = 1.18
         current = color.outputImage ?? current
 
         let vignette = CIFilter.vignette()
         vignette.inputImage = current
-        vignette.intensity = 0.42
-        vignette.radius = 1.7
+        vignette.intensity = 0.62
+        vignette.radius = 1.5
         current = vignette.outputImage ?? current
 
         return current
@@ -765,14 +771,14 @@ struct VideoPreview: View {
     @ViewBuilder
     private var filterTintOverlay: some View {
         if let filter = selectedFilter, filterIntensity > 0.001 {
-            let alpha = min(0.45, filterIntensity * 0.35)
+            let alpha = min(0.6, filterIntensity * 0.48)
             switch filter {
             case .a100:
-                Color.orange.opacity(alpha * 0.45).blendMode(.softLight)
+                Color.orange.opacity(alpha * 0.55).blendMode(.softLight)
             case .a110:
-                Color.yellow.opacity(alpha * 0.35).blendMode(.softLight)
+                Color.yellow.opacity(alpha * 0.45).blendMode(.softLight)
             case .a200:
-                Color.blue.opacity(alpha * 0.5).blendMode(.softLight)
+                Color.blue.opacity(alpha * 0.6).blendMode(.softLight)
             }
         }
     }
