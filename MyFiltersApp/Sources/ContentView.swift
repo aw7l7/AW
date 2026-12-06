@@ -338,4 +338,4 @@ final class FilterManager: ObservableObject {
     @Published var selectedPhotoItem: PhotosPickerItem? = nil
     @Published var originalImage: UIImage? = nil
     @Published var previewImage: UIImage? = nil
-    @Published var
+    @Published var saveMessage: String? = nil
