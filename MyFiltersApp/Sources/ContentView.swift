@@ -778,7 +778,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(minHeight: 190, maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
     }
 
     private func aspectFitRect(imageSize: CGSize, in containerSize: CGSize) -> CGRect {
