@@ -35,6 +35,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
 enum AppAccentTheme: String, CaseIterable, Identifiable {
     case darkOrangeBorder
+    case darkPinkBorder
     case darkBlueBorder
     case darkEmeraldBorder
     case darkGoldBorder
@@ -44,6 +45,7 @@ enum AppAccentTheme: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .darkOrangeBorder: return "داكن بحواف برتقالية"
+        case .darkPinkBorder: return "داكن بحواف وردية"
         case .darkBlueBorder: return "داكن بحواف زرقاء"
         case .darkEmeraldBorder: return "داكن بحواف زمردية"
         case .darkGoldBorder: return "داكن بحواف ذهبية"
@@ -53,13 +55,13 @@ enum AppAccentTheme: String, CaseIterable, Identifiable {
     var accentColor: Color {
         switch self {
         case .darkOrangeBorder: return .orange
+        case .darkPinkBorder: return Color(red: 1.0, green: 0.35, blue: 0.65)
         case .darkBlueBorder: return Color(red: 0.20, green: 0.55, blue: 1.0)
         case .darkEmeraldBorder: return Color(red: 0.16, green: 0.78, blue: 0.52)
         case .darkGoldBorder: return Color(red: 0.95, green: 0.76, blue: 0.18)
         }
     }
 }
-
 // MARK: - 11 Built-In Filters
 enum BuiltInFilter: String, CaseIterable, Identifiable {
     case a100
