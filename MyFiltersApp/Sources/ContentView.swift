@@ -19,6 +19,31 @@ enum AWStrings: String {
     case cacheCleared = "تم مسح الكاش بنجاح"
 }
 
+// MARK: - Video Export Quality
+enum VideoExportQuality: String, CaseIterable, Identifiable {
+    case originalMatch
+    case high1080p
+    case standard720p
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .originalMatch: return "نفس جودة الأصل (60fps)"
+        case .high1080p: return "عالية 1080p"
+        case .standard720p: return "متوسطة 720p"
+        }
+    }
+
+    var presetName: String {
+        switch self {
+        case .originalMatch: return AVAssetExportPresetHighestQuality
+        case .high1080p: return AVAssetExportPreset1920x1080
+        case .standard720p: return AVAssetExportPreset1280x720
+        }
+    }
+}
+
 // MARK: - Haptics Helper
 enum AppHaptics {
     static func selection() {
@@ -361,11 +386,11 @@ final class FilterProcessor {
         }
     }
 }
-
 // MARK: - Main View
 struct ContentView: View {
     @AppStorage("appAppearanceMode") private var appearanceModeRaw: String = AppAppearanceMode.dark.rawValue
     @AppStorage("appAccentTheme") private var accentThemeRaw: String = AppAccentTheme.darkOrangeBorder.rawValue
+    @AppStorage("videoExportQuality") private var videoExportQualityRaw: String = VideoExportQuality.originalMatch.rawValue
 
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedVideoItem: PhotosPickerItem?
@@ -378,6 +403,8 @@ struct ContentView: View {
 
     @State private var videoURL: URL?
     @State private var videoPlayer: AVPlayer?
+    @State private var sourceFPS: Int = 30
+    @State private var sourceResolutionText: String = ""
 
     @State private var selectedFilter: BuiltInFilter = .a100
     @State private var filterStates: [BuiltInFilter: FilterPresetState] = [:]
@@ -390,6 +417,7 @@ struct ContentView: View {
     @State private var isComparing = false
     @State private var splitCompareEnabled = false
     @State private var splitFraction: CGFloat = 0.5
+    @State private var isExportingVideo = false
 
     @State private var statusMessage: String?
     @State private var showSettings = false
@@ -403,6 +431,10 @@ struct ContentView: View {
 
     private var accentTheme: AppAccentTheme {
         AppAccentTheme(rawValue: accentThemeRaw) ?? .darkOrangeBorder
+    }
+
+    private var videoExportQuality: VideoExportQuality {
+        VideoExportQuality(rawValue: videoExportQualityRaw) ?? .originalMatch
     }
 
     private var isDark: Bool {
@@ -469,6 +501,7 @@ struct ContentView: View {
             SettingsView(
                 appearanceModeRaw: $appearanceModeRaw,
                 accentThemeRaw: $accentThemeRaw,
+                videoExportQualityRaw: $videoExportQualityRaw,
                 onClearCache: {
                     clearAppCache()
                 }
@@ -554,9 +587,9 @@ struct ContentView: View {
                     saveMedia()
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "square.and.arrow.down")
+                        Image(systemName: isExportingVideo ? "hourglass" : "square.and.arrow.down")
                             .font(.caption2)
-                        Text(AWStrings.save.rawValue)
+                        Text(isExportingVideo ? "جاري الحفظ..." : AWStrings.save.rawValue)
                             .font(.caption2.bold())
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -567,7 +600,7 @@ struct ContentView: View {
                     .foregroundColor(.white)
                     .clipShape(Capsule())
                 }
-                .disabled(originalImage == nil && videoURL == nil)
+                .disabled(isExportingVideo || (originalImage == nil && videoURL == nil))
             }
         }
     }
@@ -741,7 +774,7 @@ struct ContentView: View {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    // MARK: - Active Filter Badge
+    // MARK: - Active Filter & Video Quality Badge
     private var activeFilterHeader: some View {
         HStack {
             HStack(spacing: 6) {
@@ -761,8 +794,8 @@ struct ContentView: View {
             Spacer()
 
             if videoURL != nil {
-                Text("معاينة فيديو مباشرة")
-                    .font(.caption2)
+                Text("\(sourceFPS) fps • \(videoExportQuality.title)")
+                    .font(.caption2.bold())
                     .foregroundColor(secondaryTextColor)
             }
         }
@@ -925,6 +958,7 @@ struct ContentView: View {
         videoURL = nil
         videoPlayer?.pause()
         videoPlayer = nil
+        sourceResolutionText = ""
 
         let normalized = FilterProcessor.shared.normalizeOrientation(image)
         originalImage = normalized
@@ -963,6 +997,20 @@ struct ContentView: View {
         displayedImage = nil
         filterThumbnails.removeAll()
         videoURL = url
+
+        let asset = AVURLAsset(url: url)
+        if let track = asset.tracks(withMediaType: .video).first {
+            let fps = Int(round(track.nominalFrameRate))
+            sourceFPS = max(24, fps)
+            let transformed = track.naturalSize.applying(track.preferredTransform)
+            let w = Int(abs(transformed.width))
+            let h = Int(abs(transformed.height))
+            sourceResolutionText = "\(w)x\(h)"
+        } else {
+            sourceFPS = 30
+            sourceResolutionText = ""
+        }
+
         let player = AVPlayer(url: url)
         videoPlayer = player
         player.play()
@@ -1051,26 +1099,26 @@ struct ContentView: View {
         }
     }
 
-    private func applyVideoFilter() {
-        guard let url = videoURL else { return }
-        let asset = AVURLAsset(url: url)
-        let currentFilter = selectedFilter
-        let currentIntensity = intensity
-        let currentBrightness = brightness
-        let currentContrast = contrast
-        let currentSharpness = sharpness
-
+    private func makeFilteredVideoComposition(
+        asset: AVAsset,
+        filter: BuiltInFilter,
+        intensity: Double,
+        brightness: Double,
+        contrast: Double,
+        sharpness: Double,
+        targetFPS: Int
+    ) -> AVVideoComposition {
         let composition = AVVideoComposition(asset: asset) { request in
             let sourceCI = request.sourceImage.clampedToExtent()
             if let cg = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(sourceCI, from: request.sourceImage.extent) {
                 let frameUI = UIImage(cgImage: cg)
                 let filteredUI = FilterProcessor.shared.render(
                     sourceImage: frameUI,
-                    filter: currentFilter,
-                    intensity: currentIntensity,
-                    brightness: currentBrightness,
-                    contrast: currentContrast,
-                    sharpness: currentSharpness
+                    filter: filter,
+                    intensity: intensity,
+                    brightness: brightness,
+                    contrast: contrast,
+                    sharpness: sharpness
                 )
                 if let outCG = filteredUI.cgImage {
                     request.finish(with: CIImage(cgImage: outCG), context: nil)
@@ -1079,6 +1127,22 @@ struct ContentView: View {
             }
             request.finish(with: request.sourceImage, context: nil)
         }
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(24, targetFPS)))
+        return composition
+    }
+
+    private func applyVideoFilter() {
+        guard let url = videoURL else { return }
+        let asset = AVURLAsset(url: url)
+        let composition = makeFilteredVideoComposition(
+            asset: asset,
+            filter: selectedFilter,
+            intensity: intensity,
+            brightness: brightness,
+            contrast: contrast,
+            sharpness: sharpness,
+            targetFPS: sourceFPS
+        )
 
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
@@ -1094,9 +1158,7 @@ struct ContentView: View {
 
     private func saveMedia() {
         if let url = videoURL {
-            UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
-            AppHaptics.success()
-            showToast(AWStrings.savedSuccessfully.rawValue)
+            exportAndSaveVideo(sourceURL: url, quality: videoExportQuality)
             return
         }
 
@@ -1120,6 +1182,52 @@ struct ContentView: View {
                 UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
                 AppHaptics.success()
                 showToast(AWStrings.savedSuccessfully.rawValue)
+            }
+        }
+    }
+
+    private func exportAndSaveVideo(sourceURL: URL, quality: VideoExportQuality) {
+        isExportingVideo = true
+        let asset = AVURLAsset(url: sourceURL)
+        let targetFPS = (quality == .originalMatch) ? sourceFPS : min(sourceFPS, 30)
+        let composition = makeFilteredVideoComposition(
+            asset: asset,
+            filter: selectedFilter,
+            intensity: intensity,
+            brightness: brightness,
+            contrast: contrast,
+            sharpness: sharpness,
+            targetFPS: targetFPS
+        )
+
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AW_Export_\(UUID().uuidString).mp4")
+
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: quality.presetName) else {
+            UISaveVideoAtPathToSavedPhotosAlbum(sourceURL.path, nil, nil, nil)
+            isExportingVideo = false
+            AppHaptics.success()
+            showToast(AWStrings.savedSuccessfully.rawValue)
+            return
+        }
+
+        exporter.outputURL = outputURL
+        exporter.outputFileType = .mp4
+        exporter.videoComposition = composition
+        exporter.shouldOptimizeForNetworkUse = true
+
+        exporter.exportAsynchronously {
+            DispatchQueue.main.async {
+                self.isExportingVideo = false
+                if exporter.status == .completed {
+                    UISaveVideoAtPathToSavedPhotosAlbum(outputURL.path, nil, nil, nil)
+                    AppHaptics.success()
+                    self.showToast(AWStrings.savedSuccessfully.rawValue)
+                } else {
+                    UISaveVideoAtPathToSavedPhotosAlbum(sourceURL.path, nil, nil, nil)
+                    AppHaptics.success()
+                    self.showToast(AWStrings.savedSuccessfully.rawValue)
+                }
             }
         }
     }
@@ -1188,6 +1296,7 @@ struct VideoTransferable: Transferable {
 struct SettingsView: View {
     @Binding var appearanceModeRaw: String
     @Binding var accentThemeRaw: String
+    @Binding var videoExportQualityRaw: String
     var onClearCache: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1276,6 +1385,27 @@ struct SettingsView: View {
                                 if accentThemeRaw == theme.rawValue {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(theme.accentColor)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section("جودة حفظ الفيديو") {
+                    ForEach(VideoExportQuality.allCases) { quality in
+                        Button {
+                            AppHaptics.selection()
+                            videoExportQualityRaw = quality.rawValue
+                        } label: {
+                            HStack {
+                                Image(systemName: "film.stack")
+                                    .foregroundColor(currentAccent)
+                                Text(quality.title)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if videoExportQualityRaw == quality.rawValue {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(currentAccent)
                                 }
                             }
                         }
