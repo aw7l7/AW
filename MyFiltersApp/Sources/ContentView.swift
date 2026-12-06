@@ -64,12 +64,14 @@ enum FilmFilterEngine {
               let cgImage = uiImage.cgImage else {
             return nil
         }
-         return extractColorCubeData(from: cgImage, cubeDimension: 64)
+        return extractColorCubeData(from: cgImage, cubeDimension: 64)
     }()
 }
 
-
 enum ExtraFilmFilter: String, CaseIterable, Identifiable {
+    case warmFilm
+    case balancedCinema
+    case moodyCool
     case goldenHour
     case tealAndOrange
     case vintagePortra
@@ -83,6 +85,9 @@ enum ExtraFilmFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .warmFilm: return "Warm Film"
+        case .balancedCinema: return "Balanced Cinema"
+        case .moodyCool: return "Moody Cool"
         case .goldenHour: return "Golden Hour"
         case .tealAndOrange: return "Teal & Orange"
         case .vintagePortra: return "Vintage Portra"
@@ -127,6 +132,38 @@ extension FilmFilterEngine {
         let styled: CIImage
 
         switch filter {
+        case .warmFilm:
+            styled = working
+                .applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 5400, y: 8)
+                ])
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.08,
+                    kCIInputContrastKey: 1.04,
+                    kCIInputBrightnessKey: 0.02
+                ])
+
+        case .balancedCinema:
+            styled = working
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.04,
+                    kCIInputContrastKey: 1.12,
+                    kCIInputBrightnessKey: 0.0
+                ])
+
+        case .moodyCool:
+            styled = working
+                .applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 7600, y: -6)
+                ])
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 0.90,
+                    kCIInputContrastKey: 1.14,
+                    kCIInputBrightnessKey: -0.02
+                ])
+
         case .goldenHour:
             styled = working
                 .applyingFilter("CITemperatureAndTint", parameters: [
@@ -245,4 +282,60 @@ extension FilmFilterEngine {
 
         return dissolved.cropped(to: extent)
     }
+
+    static func applyAdjustments(_ adjustments: ImageAdjustments, to source: CIImage) -> CIImage {
+        guard !adjustments.isDefault, !source.extent.isEmpty else { return source }
+        let extent = source.extent
+        var current = source.clampedToExtent()
+
+        if abs(adjustments.temperature) > 0.001 {
+            let targetTemp = 6500.0 - (adjustments.temperature * 2000.0)
+            current = current.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0),
+                "inputTargetNeutral": CIVector(x: targetTemp, y: 0)
+            ])
+        }
+
+        if abs(adjustments.vibrance) > 0.001 {
+            current = current.applyingFilter("CIVibrance", parameters: [
+                "inputAmount": adjustments.vibrance
+            ])
+        }
+
+        if abs(adjustments.saturation) > 0.001 || abs(adjustments.whites) > 0.001 {
+            let sat = max(0.0, 1.0 + adjustments.saturation)
+            let bright = adjustments.whites * 0.12
+            current = current.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: sat,
+                kCIInputBrightnessKey: bright,
+                kCIInputContrastKey: 1.0
+            ])
+        }
+
+        if abs(adjustments.blacks) > 0.001 || abs(adjustments.whites) > 0.001 {
+            let blackLift = max(0.0, adjustments.blacks * 0.12)
+            let whiteCeiling = min(1.0, 1.0 + (adjustments.whites * 0.08))
+            current = current.applyingFilter("CIToneCurve", parameters: [
+                "inputPoint0": CIVector(x: 0.0, y: blackLift),
+                "inputPoint1": CIVector(x: 0.25, y: 0.25 + (adjustments.blacks * 0.05)),
+                "inputPoint2": CIVector(x: 0.5, y: 0.5),
+                "inputPoint3": CIVector(x: 0.75, y: 0.75 + (adjustments.whites * 0.04)),
+                "inputPoint4": CIVector(x: 1.0, y: whiteCeiling)
+            ])
+        }
+
+        return current.cropped(to: extent)
+    }
 }
+
+// MARK: - Filter Manager
+@MainActor
+final class FilterManager: ObservableObject {
+    @Published var selectedFilter: ExtraFilmFilter? = .warmFilm
+    @Published var filterIntensity: Double = 0.85
+    @Published var adjustments = ImageAdjustments()
+    @Published var selectedParameter: AdjustmentParameter = .whites
+    @Published var selectedPhotoItem: PhotosPickerItem? = nil
+    @Published var originalImage: UIImage? = nil
+    @Published var previewImage: UIImage? = nil
+    @Published var
