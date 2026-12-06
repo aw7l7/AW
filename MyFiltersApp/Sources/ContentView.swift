@@ -6,6 +6,7 @@ import AVKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import UniformTypeIdentifiers
+import UIKit
 
 // MARK: - Strings Fallback
 enum AWStrings: String {
@@ -16,6 +17,27 @@ enum AWStrings: String {
     case settings = "الإعدادات"
     case savedSuccessfully = "تم الحفظ بنجاح"
     case cacheCleared = "تم مسح الكاش بنجاح"
+}
+
+// MARK: - Haptics Helper
+enum AppHaptics {
+    static func selection() {
+        let generator = UISelectionFeedbackGenerator()
+        generator.prepare()
+        generator.selectionChanged()
+    }
+
+    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        let generator = UIImpactFeedbackGenerator(style: style)
+        generator.prepare()
+        generator.impactOccurred()
+    }
+
+    static func success() {
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+    }
 }
 
 // MARK: - Appearance & Theme Options
@@ -62,6 +84,7 @@ enum AppAccentTheme: String, CaseIterable, Identifiable {
         }
     }
 }
+
 // MARK: - 11 Built-In Filters
 enum BuiltInFilter: String, CaseIterable, Identifiable {
     case a100
@@ -349,7 +372,9 @@ struct ContentView: View {
 
     @State private var originalImage: UIImage?
     @State private var previewSourceImage: UIImage?
+    @State private var thumbSourceImage: UIImage?
     @State private var displayedImage: UIImage?
+    @State private var filterThumbnails: [BuiltInFilter: UIImage] = [:]
 
     @State private var videoURL: URL?
     @State private var videoPlayer: AVPlayer?
@@ -363,6 +388,9 @@ struct ContentView: View {
     @State private var sharpness: Double = BuiltInFilter.a100.defaultSharpness
 
     @State private var isComparing = false
+    @State private var splitCompareEnabled = false
+    @State private var splitFraction: CGFloat = 0.5
+
     @State private var statusMessage: String?
     @State private var showSettings = false
 
@@ -408,6 +436,7 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 topBar
                 mediaPreviewArea
+                activeFilterHeader
                 slidersSection
                 filterStrip
             }
@@ -447,11 +476,12 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Top Bar (Single Line, Clean Spacing)
+    // MARK: - Top Bar
     private var topBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 Button {
+                    AppHaptics.impact(.light)
                     showSettings = true
                 } label: {
                     HStack(spacing: 4) {
@@ -496,12 +526,13 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 7)
-                    .background(Color.purple.opacity(0.85))
+                    .background(Color.purple.opacity(0.88))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
                 }
 
                 Button {
+                    AppHaptics.impact(.light)
                     resetCurrentFilterToDefault()
                 } label: {
                     HStack(spacing: 4) {
@@ -532,7 +563,7 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Color.green.opacity(0.88))
+                    .background(Color.green.opacity(0.9))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
                 }
@@ -541,105 +572,208 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Preview Area
+    // MARK: - Preview Area with Split & Hold Comparison
     private var mediaPreviewArea: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(surfaceFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(editorBorderColor.opacity(isDark ? 0.65 : 1.0), lineWidth: 1.5)
-                }
+        GeometryReader { geo in
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(surfaceFill)
+                    .shadow(color: editorBorderColor.opacity(isDark ? 0.22 : 0.08), radius: 10, x: 0, y: 4)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(editorBorderColor.opacity(isDark ? 0.72 : 1.0), lineWidth: 1.5)
+                    }
 
-            if let player = videoPlayer {
-                VideoPlayer(player: player)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            } else if let imageToShow = isComparing ? originalImage : (displayedImage ?? originalImage) {
-                Image(uiImage: imageToShow)
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                if let player = videoPlayer {
+                    VideoPlayer(player: player)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                } else if let edited = displayedImage ?? originalImage {
+                    let base = originalImage ?? edited
+
+                    ZStack {
+                        Image(uiImage: isComparing ? base : edited)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                        if splitCompareEnabled && !isComparing {
+                            Image(uiImage: base)
+                                .resizable()
+                                .scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .mask(
+                                    HStack(spacing: 0) {
+                                        Rectangle()
+                                            .frame(width: max(0, geo.size.width * splitFraction))
+                                        Spacer(minLength: 0)
+                                    }
+                                )
+
+                            // خط الفاصل التفاعلي للمقارنة
+                            let dividerX = geo.size.width * splitFraction
+                            ZStack {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.9))
+                                    .frame(width: 2)
+
+                                Circle()
+                                    .fill(accentTheme.accentColor)
+                                    .frame(width: 28, height: 28)
+                                    .overlay {
+                                        Image(systemName: "arrow.left.and.right")
+                                            .font(.caption2.bold())
+                                            .foregroundColor(.white)
+                                    }
+                                    .shadow(radius: 3)
+                            }
+                            .position(x: dividerX, y: geo.size.height / 2)
+                            .gesture(
+                                DragGesture()
+                                    .onChanged { value in
+                                        let ratio = value.location.x / max(1, geo.size.width)
+                                        splitFraction = min(0.92, max(0.08, ratio))
+                                    }
+                            )
+                        }
+                    }
                     .onLongPressGesture(
                         minimumDuration: 0.08,
                         pressing: { pressing in
-                            isComparing = pressing
+                            if pressing != isComparing {
+                                AppHaptics.selection()
+                                isComparing = pressing
+                            }
                         },
                         perform: {}
                     )
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.largeTitle)
-                        .foregroundColor(secondaryTextColor)
-                    Text("اختر صورة أو فيديو للبدء")
-                        .foregroundColor(secondaryTextColor)
-                        .font(.subheadline)
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.largeTitle)
+                            .foregroundColor(secondaryTextColor)
+                        Text("اختر صورة أو فيديو للبدء")
+                            .foregroundColor(secondaryTextColor)
+                            .font(.subheadline)
+                    }
                 }
-            }
 
-            VStack {
-                if videoPlayer == nil {
-                    Text("اضغط مطوّلاً للمقارنة")
-                        .font(.caption2.bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.65))
-                        .foregroundColor(.white)
-                        .clipShape(Capsule())
+                VStack {
+                    if videoPlayer == nil && originalImage != nil {
+                        HStack(spacing: 8) {
+                            Text("اضغط مطوّلاً للمقارنة")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.black.opacity(0.65))
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
+
+                            Button {
+                                AppHaptics.selection()
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    splitCompareEnabled.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "slider.horizontal.below.rectangle")
+                                    Text(splitCompareEnabled ? "إخفاء الفاصل" : "مقارنة بالفاصل")
+                                }
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(splitCompareEnabled ? accentTheme.accentColor : Color.black.opacity(0.65))
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
+                            }
+                        }
                         .padding(.top, 8)
-                }
+                    }
 
-                Spacer()
+                    Spacer()
 
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.85))
-                        .foregroundColor(.white)
-                        .clipShape(Capsule())
-                        .padding(.bottom, 8)
+                    if let statusMessage {
+                        Text(statusMessage)
+                            .font(.caption.bold())
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.86))
+                            .foregroundColor(.white)
+                            .clipShape(Capsule())
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .padding(.bottom, 8)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Sliders
+    // MARK: - Active Filter Badge
+    private var activeFilterHeader: some View {
+        HStack {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(accentTheme.accentColor)
+                    .frame(width: 8, height: 8)
+                Text(selectedFilter.code)
+                    .font(.caption.bold())
+                    .foregroundColor(accentTheme.accentColor)
+                Text("•")
+                    .foregroundColor(secondaryTextColor)
+                Text(selectedFilter.arabicName)
+                    .font(.caption.bold())
+                    .foregroundColor(primaryTextColor)
+            }
+
+            Spacer()
+
+            if videoURL != nil {
+                Text("معاينة فيديو مباشرة")
+                    .font(.caption2)
+                    .foregroundColor(secondaryTextColor)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: - Sliders with Center Markers
     private var slidersSection: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 7) {
             adjustmentRow(
                 title: "الشدة",
                 value: $intensity,
                 range: 0.0...1.0,
+                centerValue: nil,
                 displayText: "\(Int(round(intensity * 100)))%"
             )
             adjustmentRow(
                 title: "السطوع",
                 value: $brightness,
                 range: -0.45...0.45,
+                centerValue: 0.0,
                 displayText: "\(Int(round(brightness * 100)))%"
             )
             adjustmentRow(
                 title: "التباين",
                 value: $contrast,
                 range: 0.5...1.5,
+                centerValue: 1.0,
                 displayText: "\(Int(round((contrast - 1.0) * 100)))%"
             )
             adjustmentRow(
                 title: "الحدة",
                 value: $sharpness,
                 range: 0.0...1.0,
+                centerValue: nil,
                 displayText: "\(Int(round(sharpness * 100)))%"
             )
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .background(surfaceFill)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(editorBorderColor.opacity(isDark ? 0.55 : 0.85), lineWidth: 1.2)
         }
     }
@@ -648,6 +782,7 @@ struct ContentView: View {
         title: String,
         value: Binding<Double>,
         range: ClosedRange<Double>,
+        centerValue: Double?,
         displayText: String
     ) -> some View {
         HStack(spacing: 10) {
@@ -656,49 +791,84 @@ struct ContentView: View {
                 .foregroundColor(primaryTextColor.opacity(0.92))
                 .frame(width: 52, alignment: .leading)
 
-            Slider(
-                value: value,
-                in: range,
-                onEditingChanged: { editing in
-                    persistCurrentState()
-                    triggerRender(isDragging: editing)
+            ZStack {
+                if let center = centerValue {
+                    let span = max(0.0001, range.upperBound - range.lowerBound)
+                    let pos = CGFloat((center - range.lowerBound) / span)
+                    GeometryReader { g in
+                        Rectangle()
+                            .fill(primaryTextColor.opacity(0.35))
+                            .frame(width: 2, height: 10)
+                            .position(x: g.size.width * pos, y: g.size.height / 2)
+                    }
+                    .frame(height: 16)
+                    .allowsHitTesting(false)
                 }
-            )
-            .tint(accentTheme.accentColor)
-            .onChange(of: value.wrappedValue) { _ in
-                persistCurrentState()
-                triggerRender(isDragging: true)
+
+                Slider(
+                    value: value,
+                    in: range,
+                    onEditingChanged: { editing in
+                        persistCurrentState()
+                        triggerRender(isDragging: editing)
+                    }
+                )
+                .tint(accentTheme.accentColor)
+                .onChange(of: value.wrappedValue) { newVal in
+                    if let center = centerValue, abs(newVal - center) < 0.015 {
+                        AppHaptics.selection()
+                    }
+                    persistCurrentState()
+                    triggerRender(isDragging: true)
+                }
             }
 
             Text(displayText)
                 .font(.caption.monospacedDigit())
-                .foregroundColor(primaryTextColor.opacity(0.85))
+                .foregroundColor(primaryTextColor.opacity(0.88))
                 .frame(width: 44, alignment: .trailing)
         }
     }
 
-    // MARK: - Filter Strip
+    // MARK: - Filter Strip with Live Thumbnails
     private var filterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 ForEach(BuiltInFilter.allCases) { filter in
                     let isSelected = (filter == selectedFilter)
                     Button {
+                        AppHaptics.selection()
                         selectFilter(filter)
                     } label: {
                         VStack(spacing: 4) {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(surfaceFill)
-                                .frame(width: 62, height: 62)
-                                .overlay {
-                                    Text(filter.code)
-                                        .font(.caption.bold())
-                                        .foregroundColor(primaryTextColor)
+                            ZStack {
+                                if let thumb = filterThumbnails[filter] {
+                                    Image(uiImage: thumb)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 64, height: 64)
+                                        .clipped()
+                                } else {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(surfaceFill)
+                                        .frame(width: 64, height: 64)
+                                        .overlay {
+                                            Text(filter.code)
+                                                .font(.caption.bold())
+                                                .foregroundColor(primaryTextColor)
+                                        }
                                 }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(isSelected ? accentTheme.accentColor : editorBorderColor.opacity(0.35), lineWidth: isSelected ? 2.2 : 1.0)
-                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(
+                                        isSelected ? accentTheme.accentColor : editorBorderColor.opacity(0.35),
+                                        lineWidth: isSelected ? 2.4 : 1.0
+                                    )
+                            }
+                            .scaleEffect(isSelected ? 1.04 : 1.0)
+                            .animation(.spring(response: 0.25, dampingFraction: 0.78), value: isSelected)
 
                             Text(filter.code)
                                 .font(.caption2.bold())
@@ -726,14 +896,39 @@ struct ContentView: View {
         let normalized = FilterProcessor.shared.normalizeOrientation(image)
         originalImage = normalized
         previewSourceImage = FilterProcessor.shared.makePreviewSource(from: normalized, maxDimension: 720)
+        thumbSourceImage = FilterProcessor.shared.makePreviewSource(from: normalized, maxDimension: 140)
         filterStates.removeAll()
+        generateFilterThumbnails()
         selectFilter(.a100)
+    }
+
+    private func generateFilterThumbnails() {
+        guard let source = thumbSourceImage else { return }
+        filterThumbnails.removeAll()
+
+        renderQueue.async {
+            for filter in BuiltInFilter.allCases {
+                let thumb = FilterProcessor.shared.render(
+                    sourceImage: source,
+                    filter: filter,
+                    intensity: filter.defaultIntensity,
+                    brightness: filter.defaultBrightness,
+                    contrast: filter.defaultContrast,
+                    sharpness: 0.0
+                )
+                DispatchQueue.main.async {
+                    self.filterThumbnails[filter] = thumb
+                }
+            }
+        }
     }
 
     private func loadNewVideo(_ url: URL) {
         originalImage = nil
         previewSourceImage = nil
+        thumbSourceImage = nil
         displayedImage = nil
+        filterThumbnails.removeAll()
         videoURL = url
         let player = AVPlayer(url: url)
         videoPlayer = player
@@ -867,6 +1062,7 @@ struct ContentView: View {
     private func saveMedia() {
         if let url = videoURL {
             UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
+            AppHaptics.success()
             showToast(AWStrings.savedSuccessfully.rawValue)
             return
         }
@@ -889,6 +1085,7 @@ struct ContentView: View {
             )
             DispatchQueue.main.async {
                 UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
+                AppHaptics.success()
                 showToast(AWStrings.savedSuccessfully.rawValue)
             }
         }
@@ -915,16 +1112,23 @@ struct ContentView: View {
         videoURL = nil
         originalImage = nil
         previewSourceImage = nil
+        thumbSourceImage = nil
         displayedImage = nil
+        filterThumbnails.removeAll()
         filterStates.removeAll()
+        AppHaptics.success()
         showToast(AWStrings.cacheCleared.rawValue)
     }
 
     private func showToast(_ message: String) {
-        statusMessage = message
+        withAnimation(.easeInOut(duration: 0.2)) {
+            statusMessage = message
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             if statusMessage == message {
-                statusMessage = nil
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    statusMessage = nil
+                }
             }
         }
     }
@@ -967,12 +1171,43 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("معاينة الثيم الحالي") {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Text("حواف التعديلات والمؤشرات")
+                                .font(.caption.bold())
+                            Spacer()
+                            Text("نشط")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(currentAccent.opacity(0.2))
+                                .foregroundColor(currentAccent)
+                                .clipShape(Capsule())
+                        }
+
+                        Capsule()
+                            .fill(currentAccent)
+                            .frame(height: 6)
+                    }
+                    .padding(10)
+                    .background(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(currentAccent, lineWidth: 1.5)
+                    }
+                }
+
                 Section("شكل البرنامج") {
                     ForEach(AppAppearanceMode.allCases) { mode in
                         Button {
+                            AppHaptics.selection()
                             appearanceModeRaw = mode.rawValue
                         } label: {
                             HStack {
+                                Image(systemName: mode == .dark ? "moon.fill" : "sun.max.fill")
+                                    .foregroundColor(currentAccent)
                                 Text(mode.title)
                                     .foregroundColor(.primary)
                                 Spacer()
@@ -988,6 +1223,7 @@ struct SettingsView: View {
                 Section("ألوان وثيمات التعديلات") {
                     ForEach(AppAccentTheme.allCases) { theme in
                         Button {
+                            AppHaptics.selection()
                             accentThemeRaw = theme.rawValue
                         } label: {
                             HStack(spacing: 10) {
