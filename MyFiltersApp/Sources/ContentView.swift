@@ -14,13 +14,50 @@ enum AWStrings: String {
     case selectImage = "اختيار صورة"
     case selectVideo = "اختيار فيديو"
     case settings = "الإعدادات"
-    case comparison = "مقارنة"
-    case beforeAfter = "قبل وبعد"
-    case sideBySide = "جنباً إلى جنب"
-    case cancel = "إلغاء"
-    case chooseComparisonMode = "اختر وضع المقارنة"
     case savedSuccessfully = "تم الحفظ بنجاح"
-    case errorSaving = "حدث خطأ أثناء الحفظ"
+    case cacheCleared = "تم مسح الكاش بنجاح"
+}
+
+// MARK: - Appearance & Theme Options
+enum AppAppearanceMode: String, CaseIterable, Identifiable {
+    case dark
+    case light
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: return "الداكن"
+        case .light: return "الأبيض"
+        }
+    }
+}
+
+enum AppAccentTheme: String, CaseIterable, Identifiable {
+    case darkOrangeBorder
+    case darkBlueBorder
+    case darkEmeraldBorder
+    case darkGoldBorder
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .darkOrangeBorder: return "داكن بحواف برتقالية"
+        case .darkBlueBorder: return "داكن بحواف زرقاء"
+        case .darkEmeraldBorder: return "داكن بحواف زمردية"
+        case .darkGoldBorder: return "داكن بحواف ذهبية"
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .darkOrangeBorder: return .orange
+        case .darkBlueBorder: return Color(red: 0.20, green: 0.55, blue: 1.0)
+        case .darkEmeraldBorder: return Color(red: 0.16, green: 0.78, blue: 0.52)
+        case .darkGoldBorder: return Color(red: 0.95, green: 0.76, blue: 0.18)
+        }
+    }
 }
 
 // MARK: - 11 Built-In Filters
@@ -154,10 +191,8 @@ final class FilterProcessor {
         let baseCI = CIImage(cgImage: cgImage)
         let extent = baseCI.extent
 
-        // تطبيق الفلتر المختار على الصورة الأصلية فقط (استبدال كامل وليس تراكم)
         let filteredCI = applyBaseFilter(filter, to: baseCI, intensity: intensity)
 
-        // تطبيق السطوع والتباين والتشبع
         let colorControls = CIFilter.colorControls()
         colorControls.inputImage = filteredCI
         colorControls.brightness = Float(brightness)
@@ -166,7 +201,6 @@ final class FilterProcessor {
 
         var currentCI = colorControls.outputImage ?? filteredCI
 
-        // تطبيق الحدة بشكل خفيف ومباشر
         if sharpness > 0.002 {
             let sharpen = CIFilter.sharpenLuminance()
             sharpen.inputImage = currentCI
@@ -302,8 +336,12 @@ final class FilterProcessor {
         }
     }
 }
+
 // MARK: - Main View
 struct ContentView: View {
+    @AppStorage("appAppearanceMode") private var appearanceModeRaw: String = AppAppearanceMode.dark.rawValue
+    @AppStorage("appAccentTheme") private var accentThemeRaw: String = AppAccentTheme.darkOrangeBorder.rawValue
+
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedVideoItem: PhotosPickerItem?
 
@@ -323,16 +361,47 @@ struct ContentView: View {
     @State private var sharpness: Double = BuiltInFilter.a100.defaultSharpness
 
     @State private var isComparing = false
-    @State private var isRendering = false
     @State private var statusMessage: String?
     @State private var showSettings = false
 
     private let renderQueue = DispatchQueue(label: "com.myfiltersapp.aw.fastrender", qos: .userInteractive)
     @State private var renderGeneration: Int = 0
 
+    private var appearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: appearanceModeRaw) ?? .dark
+    }
+
+    private var accentTheme: AppAccentTheme {
+        AppAccentTheme(rawValue: accentThemeRaw) ?? .darkOrangeBorder
+    }
+
+    private var isDark: Bool {
+        appearanceMode == .dark
+    }
+
+    private var screenBackground: Color {
+        isDark ? Color.black : Color(white: 0.95)
+    }
+
+    private var surfaceFill: Color {
+        isDark ? Color.white.opacity(0.06) : Color.white
+    }
+
+    private var primaryTextColor: Color {
+        isDark ? .white : .black
+    }
+
+    private var secondaryTextColor: Color {
+        isDark ? Color.white.opacity(0.65) : Color.black.opacity(0.6)
+    }
+
+    private var editorBorderColor: Color {
+        isDark ? accentTheme.accentColor : Color.black.opacity(0.14)
+    }
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            screenBackground.ignoresSafeArea()
 
             VStack(spacing: 10) {
                 topBar
@@ -340,7 +409,7 @@ struct ContentView: View {
                 slidersSection
                 filterStrip
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
         .environment(\.layoutDirection, .rightToLeft)
@@ -366,71 +435,107 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            SettingsView(
+                appearanceModeRaw: $appearanceModeRaw,
+                accentThemeRaw: $accentThemeRaw,
+                onClearCache: {
+                    clearAppCache()
+                }
+            )
         }
     }
 
-    // MARK: - Top Bar
+    // MARK: - Top Bar (Single Line, Clean Spacing)
     private var topBar: some View {
-        HStack(spacing: 6) {
-            Button {
-                showSettings = true
-            } label: {
-                Label(AWStrings.settings.rawValue, systemImage: "gearshape")
-                    .font(.caption.bold())
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button {
+                    showSettings = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "gearshape")
+                            .font(.caption2)
+                        Text(AWStrings.settings.rawValue)
+                            .font(.caption2.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.12))
-                    .foregroundColor(.white)
+                    .background(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+                    .foregroundColor(primaryTextColor)
                     .clipShape(Capsule())
-            }
+                }
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                Label(AWStrings.selectImage.rawValue, systemImage: "photo")
-                    .font(.caption.bold())
-                    .padding(.horizontal, 10)
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "photo")
+                            .font(.caption2)
+                        Text(AWStrings.selectImage.rawValue)
+                            .font(.caption2.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 7)
                     .background(Color.blue)
                     .foregroundColor(.white)
                     .clipShape(Capsule())
-            }
+                }
 
-            PhotosPicker(selection: $selectedVideoItem, matching: .videos) {
-                Label(AWStrings.selectVideo.rawValue, systemImage: "video")
-                    .font(.caption.bold())
-                    .padding(.horizontal, 10)
+                PhotosPicker(selection: $selectedVideoItem, matching: .videos) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "video")
+                            .font(.caption2)
+                        Text(AWStrings.selectVideo.rawValue)
+                            .font(.caption2.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 7)
                     .background(Color.purple.opacity(0.85))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
-            }
+                }
 
-            Button {
-                resetCurrentFilterToDefault()
-            } label: {
-                Label(AWStrings.undo.rawValue, systemImage: "arrow.uturn.backward")
-                    .font(.caption.bold())
+                Button {
+                    resetCurrentFilterToDefault()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.caption2)
+                        Text(AWStrings.undo.rawValue)
+                            .font(.caption2.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.12))
-                    .foregroundColor(.white)
+                    .background(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+                    .foregroundColor(primaryTextColor)
                     .clipShape(Capsule())
-            }
+                }
 
-            Spacer()
-
-            Button {
-                saveMedia()
-            } label: {
-                Label(AWStrings.save.rawValue, systemImage: "square.and.arrow.down")
-                    .font(.caption.bold())
+                Button {
+                    saveMedia()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.caption2)
+                        Text(AWStrings.save.rawValue)
+                            .font(.caption2.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Color.green.opacity(0.85))
+                    .background(Color.green.opacity(0.88))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
+                }
+                .disabled(originalImage == nil && videoURL == nil)
             }
-            .disabled(originalImage == nil && videoURL == nil)
         }
     }
 
@@ -438,7 +543,11 @@ struct ContentView: View {
     private var mediaPreviewArea: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color.white.opacity(0.05))
+                .fill(surfaceFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(editorBorderColor.opacity(isDark ? 0.65 : 1.0), lineWidth: 1.5)
+                }
 
             if let player = videoPlayer {
                 VideoPlayer(player: player)
@@ -459,9 +568,9 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.largeTitle)
-                        .foregroundColor(.gray)
+                        .foregroundColor(secondaryTextColor)
                     Text("اختر صورة أو فيديو للبدء")
-                        .foregroundColor(.gray)
+                        .foregroundColor(secondaryTextColor)
                         .font(.subheadline)
                 }
             }
@@ -485,7 +594,7 @@ struct ContentView: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.82))
+                        .background(Color.black.opacity(0.85))
                         .foregroundColor(.white)
                         .clipShape(Capsule())
                         .padding(.bottom, 8)
@@ -523,7 +632,14 @@ struct ContentView: View {
                 displayText: "\(Int(round(sharpness * 100)))%"
             )
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(surfaceFill)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(editorBorderColor.opacity(isDark ? 0.55 : 0.85), lineWidth: 1.2)
+        }
     }
 
     private func adjustmentRow(
@@ -535,7 +651,7 @@ struct ContentView: View {
         HStack(spacing: 10) {
             Text(title)
                 .font(.caption.bold())
-                .foregroundColor(.white.opacity(0.9))
+                .foregroundColor(primaryTextColor.opacity(0.92))
                 .frame(width: 52, alignment: .leading)
 
             Slider(
@@ -546,7 +662,7 @@ struct ContentView: View {
                     triggerRender(isDragging: editing)
                 }
             )
-            .tint(.orange)
+            .tint(accentTheme.accentColor)
             .onChange(of: value.wrappedValue) { _ in
                 persistCurrentState()
                 triggerRender(isDragging: true)
@@ -554,7 +670,7 @@ struct ContentView: View {
 
             Text(displayText)
                 .font(.caption.monospacedDigit())
-                .foregroundColor(.white.opacity(0.85))
+                .foregroundColor(primaryTextColor.opacity(0.85))
                 .frame(width: 44, alignment: .trailing)
         }
     }
@@ -570,25 +686,25 @@ struct ContentView: View {
                     } label: {
                         VStack(spacing: 4) {
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.white.opacity(0.14))
+                                .fill(surfaceFill)
                                 .frame(width: 62, height: 62)
                                 .overlay {
                                     Text(filter.code)
                                         .font(.caption.bold())
-                                        .foregroundColor(.white)
+                                        .foregroundColor(primaryTextColor)
                                 }
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 8)
-                                        .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 2)
+                                        .stroke(isSelected ? accentTheme.accentColor : editorBorderColor.opacity(0.35), lineWidth: isSelected ? 2.2 : 1.0)
                                 }
 
                             Text(filter.code)
                                 .font(.caption2.bold())
-                                .foregroundColor(isSelected ? .orange : .white)
+                                .foregroundColor(isSelected ? accentTheme.accentColor : primaryTextColor)
 
                             Text(filter.arabicName)
                                 .font(.system(size: 10))
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                                 .lineLimit(1)
                         }
                     }
@@ -716,7 +832,6 @@ struct ContentView: View {
 
         let composition = AVVideoComposition(asset: asset) { request in
             let sourceCI = request.sourceImage.clampedToExtent()
-            let dummyUI = UIImage(ciImage: sourceCI)
             if let cg = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(sourceCI, from: request.sourceImage.extent) {
                 let frameUI = UIImage(cgImage: cg)
                 let filteredUI = FilterProcessor.shared.render(
@@ -732,7 +847,6 @@ struct ContentView: View {
                     return
                 }
             }
-            _ = dummyUI
             request.finish(with: request.sourceImage, context: nil)
         }
 
@@ -751,15 +865,11 @@ struct ContentView: View {
     private func saveMedia() {
         if let url = videoURL {
             UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
-            statusMessage = AWStrings.savedSuccessfully.rawValue
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                statusMessage = nil
-            }
+            showToast(AWStrings.savedSuccessfully.rawValue)
             return
         }
 
         guard let originalImage else { return }
-        isRendering = true
         let currentFilter = selectedFilter
         let currentIntensity = intensity
         let currentBrightness = brightness
@@ -777,11 +887,42 @@ struct ContentView: View {
             )
             DispatchQueue.main.async {
                 UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
-                self.isRendering = false
-                self.statusMessage = AWStrings.savedSuccessfully.rawValue
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    self.statusMessage = nil
-                }
+                showToast(AWStrings.savedSuccessfully.rawValue)
+            }
+        }
+    }
+
+    private func clearAppCache() {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory
+        if let contents = try? fm.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil) {
+            for itemURL in contents {
+                try? fm.removeItem(at: itemURL)
+            }
+        }
+
+        if let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first,
+           let cacheItems = try? fm.contentsOfDirectory(at: cachesDir, includingPropertiesForKeys: nil) {
+            for itemURL in cacheItems {
+                try? fm.removeItem(at: itemURL)
+            }
+        }
+
+        videoPlayer?.pause()
+        videoPlayer = nil
+        videoURL = nil
+        originalImage = nil
+        previewSourceImage = nil
+        displayedImage = nil
+        filterStates.removeAll()
+        showToast(AWStrings.cacheCleared.rawValue)
+    }
+
+    private func showToast(_ message: String) {
+        statusMessage = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if statusMessage == message {
+                statusMessage = nil
             }
         }
     }
@@ -806,19 +947,104 @@ struct VideoTransferable: Transferable {
 
 // MARK: - Settings Sheet
 struct SettingsView: View {
+    @Binding var appearanceModeRaw: String
+    @Binding var accentThemeRaw: String
+    var onClearCache: () -> Void
+
     @Environment(\.dismiss) private var dismiss
+    @State private var cacheClearedNotice = false
+
+    private var isDark: Bool {
+        (AppAppearanceMode(rawValue: appearanceModeRaw) ?? .dark) == .dark
+    }
+
+    private var currentAccent: Color {
+        (AppAccentTheme(rawValue: accentThemeRaw) ?? .darkOrangeBorder).accentColor
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("حول التطبيق") {
-                    Text("صُنع في الرويضة")
-                        .font(.headline)
-                    Text("رقم الإصدار 717")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                Section("شكل البرنامج") {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Button {
+                            appearanceModeRaw = mode.rawValue
+                        } label: {
+                            HStack {
+                                Text(mode.title)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if appearanceModeRaw == mode.rawValue {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(currentAccent)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section("ألوان وثيمات التعديلات") {
+                    ForEach(AppAccentTheme.allCases) { theme in
+                        Button {
+                            accentThemeRaw = theme.rawValue
+                        } label: {
+                            HStack(spacing: 10) {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.black.opacity(0.85))
+                                    .frame(width: 28, height: 28)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(theme.accentColor, lineWidth: 2.2)
+                                    }
+
+                                Text(theme.title)
+                                    .foregroundColor(.primary)
+
+                                Spacer()
+
+                                if accentThemeRaw == theme.rawValue {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(theme.accentColor)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section("إدارة التخزين") {
+                    Button(role: .destructive) {
+                        onClearCache()
+                        cacheClearedNotice = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "trash.fill")
+                            Text("مسح الكاش")
+                                .font(.body.bold())
+                            Spacer()
+                            if cacheClearedNotice {
+                                Text("تم")
+                                    .font(.caption.bold())
+                            }
+                        }
+                        .foregroundColor(.red)
+                    }
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("صُنع بحب احمد السهلي")
+                            .font(.headline.bold())
+                            .foregroundColor(.yellow)
+
+                        Text("رقم الإصدار 717")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
                 }
             }
+            .environment(\.layoutDirection, .rightToLeft)
+            .preferredColorScheme(isDark ? .dark : .light)
             .navigationTitle(AWStrings.settings.rawValue)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
