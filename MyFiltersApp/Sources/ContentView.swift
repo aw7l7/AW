@@ -77,7 +77,8 @@ enum AppHaptics {
         generator.prepare()
         generator.notificationOccurred(.success)
     }
-        static var uiSpring: Animation {
+
+    static var uiSpring: Animation {
         .spring(response: 0.28, dampingFraction: 0.72, blendDuration: 0.1)
     }
 }
@@ -1317,7 +1318,6 @@ struct ContentView: View {
         }
     }
 }
-
 // MARK: - Video Transferable Helper
 struct VideoTransferable: Transferable {
     let url: URL
@@ -1344,7 +1344,8 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var cacheClearedNotice = false
-@AppStorage("soundEffectsEnabled") private var soundEffectsEnabled: Bool = true
+    @AppStorage("soundEffectsEnabled") private var soundEffectsEnabled: Bool = true
+
     private var isDark: Bool {
         (AppAppearanceMode(rawValue: appearanceModeRaw) ?? .dark) == .dark
     }
@@ -1438,7 +1439,9 @@ struct SettingsView: View {
                     ForEach(VideoExportQuality.allCases) { quality in
                         Button {
                             AppHaptics.selection()
-                            videoExportQualityRaw = quality.rawValue
+                            withAnimation(AppHaptics.uiSpring) {
+                                videoExportQualityRaw = quality.rawValue
+                            }
                         } label: {
                             HStack {
                                 Image(systemName: "film.stack")
@@ -1450,19 +1453,22 @@ struct SettingsView: View {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(currentAccent)
                                 }
-                                .animation(AppHaptics.uiSpring, value: videoExportQualityRaw)
                             }
                         }
                     }
                 }
-Section("الصوت") {
-    Toggle("أصوات النقرات", isOn: $soundEffectsEnabled)
-        .tint(currentAccent)
-}
+
+                Section("الصوت") {
+                    Toggle("أصوات النقرات", isOn: $soundEffectsEnabled)
+                        .tint(currentAccent)
+                }
+
                 Section("إدارة التخزين") {
                     Button(role: .destructive) {
                         onClearCache()
-                        cacheClearedNotice = true
+                        withAnimation(AppHaptics.uiSpring) {
+                            cacheClearedNotice = true
+                        }
                     } label: {
                         HStack {
                             Image(systemName: "trash.fill")
@@ -1473,7 +1479,6 @@ Section("الصوت") {
                                 Text("تم")
                                     .font(.caption.bold())
                             }
-                            .animation(AppHaptics.uiSpring, value: cacheClearedNotice)
                         }
                         .foregroundColor(.red)
                     }
