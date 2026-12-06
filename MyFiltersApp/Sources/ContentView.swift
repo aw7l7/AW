@@ -64,9 +64,10 @@ enum FilmFilterEngine {
               let cgImage = uiImage.cgImage else {
             return nil
         }
-        return extractColorCubeData(from: cgImage,
-import CoreImage
-import UIKit
+         return extractColorCubeData(from: cgImage, cubeDimension: 64)
+    }()
+}
+
 
 enum ExtraFilmFilter: String, CaseIterable, Identifiable {
     case goldenHour
