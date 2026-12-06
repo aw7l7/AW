@@ -1300,7 +1300,7 @@ struct ContentView: View {
             }
         }
     }
-}
+
 
 // MARK: - Video Transferable Helper
 struct VideoTransferable: Transferable {
