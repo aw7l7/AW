@@ -339,3 +339,157 @@ final class FilterManager: ObservableObject {
     @Published var originalImage: UIImage? = nil
     @Published var previewImage: UIImage? = nil
     @Published var saveMessage: String? = nil
+    func loadPhoto(from item: PhotosPickerItem?) async {
+        guard let item else { return }
+        if let data = try? await item.loadTransferable(type: Data.self),
+           let uiImage = UIImage(data: data) {
+            self.originalImage = uiImage
+            self.renderPreview()
+        }
+    }
+
+    func renderPreview() {
+        guard let baseUIImage = originalImage else {
+            self.previewImage = nil
+            return
+        }
+
+        let sourceCI = CIImage(image: baseUIImage) ?? CIImage(extent: CGRect(origin: .zero, size: baseUIImage.size))
+        var result = sourceCI
+
+        if let filter = selectedFilter {
+            result = FilmFilterEngine.applyExtraFilter(filter, to: result, intensity: filterIntensity)
+        }
+
+        result = FilmFilterEngine.applyAdjustments(adjustments, to: result)
+
+        if let cgImage = FilmFilterEngine.ciContext.createCGImage(result, from: result.extent) {
+            self.previewImage = UIImage(cgImage: cgImage, scale: baseUIImage.scale, orientation: baseUIImage.imageOrientation)
+        }
+    }
+
+    func resetAll() {
+        selectedFilter = nil
+        filterIntensity = 0.85
+        adjustments = ImageAdjustments()
+        renderPreview()
+    }
+
+    func saveProcessedImage() {
+        guard let imageToSave = previewImage ?? originalImage else { return }
+        UIImageWriteToSavedPhotosAlbum(imageToSave, nil, nil, nil)
+        saveMessage = "تم حفظ الصورة في الألبوم"
+    }
+}
+
+// MARK: - Main View
+struct ContentView: View {
+    @EnvironmentObject var filterManager: FilterManager
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color.black.opacity(0.08))
+
+                    if let image = filterManager.previewImage ?? filterManager.originalImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("اختر صورة لتطبيق الفلاتر")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxHeight: 340)
+                .padding(.horizontal)
+
+                if filterManager.selectedFilter != nil {
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text("شدة الفلتر")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Int(filterManager.filterIntensity * 100))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $filterManager.filterIntensity, in: 0...1)
+                            .onChange(of: filterManager.filterIntensity) { _ in
+                                filterManager.renderPreview()
+                            }
+                    }
+                    .padding(.horizontal)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(ExtraFilmFilter.allCases) { filter in
+                            let isSelected = filterManager.selectedFilter == filter
+                            Button {
+                                filterManager.selectedFilter = isSelected ? nil : filter
+                                filterManager.renderPreview()
+                            } label: {
+                                Text(filter.title)
+                                    .font(.footnote.weight(isSelected ? .semibold : .regular))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(isSelected ? Color.accentColor : Color.secondary.opacity(0.15))
+                                    .foregroundStyle(isSelected ? .white : .primary)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+
+                HStack(spacing: 12) {
+                    PhotosPicker(selection: $filterManager.selectedPhotoItem, matching: .images) {
+                        Label("صورة", systemImage: "photo")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button(role: .destructive) {
+                        filterManager.resetAll()
+                    } label: {
+                        Label("إعادة", systemImage: "arrow.counterclockwise")
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        filterManager.saveProcessedImage()
+                    } label: {
+                        Label("حفظ", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(filterManager.previewImage == nil && filterManager.originalImage == nil)
+                }
+                .padding(.horizontal)
+
+                if let msg = filterManager.saveMessage {
+                    Text(msg)
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
+
+                Spacer(minLength: 4)
+            }
+            .navigationTitle("MyFiltersApp")
+            .onChange(of: filterManager.selectedPhotoItem) { newItem in
+                Task {
+                    await filterManager.loadPhoto(from: newItem)
+                }
+            }
+        }
+    }
+}
