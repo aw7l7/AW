@@ -484,7 +484,7 @@ struct ContentView: View {
         ZStack {
             screenBackground.ignoresSafeArea()
 
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 topBar
                 mediaPreviewArea
                 activeFilterHeader
@@ -525,13 +525,14 @@ struct ContentView: View {
                     clearAppCache()
                 }
             )
+            .presentationDetents([.medium, .large])
         }
     }
 
     // MARK: - Top Bar
     private var topBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Button {
                     AppHaptics.impact(.light)
                     showSettings = true
@@ -544,8 +545,8 @@ struct ContentView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 6)
                     .background(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
                     .foregroundColor(primaryTextColor)
                     .clipShape(Capsule())
@@ -560,8 +561,8 @@ struct ContentView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 6)
                     .background(Color.blue)
                     .foregroundColor(.white)
                     .clipShape(Capsule())
@@ -576,8 +577,8 @@ struct ContentView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 6)
                     .background(Color.purple.opacity(0.88))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
@@ -595,8 +596,8 @@ struct ContentView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 6)
                     .background(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
                     .foregroundColor(primaryTextColor)
                     .clipShape(Capsule())
@@ -613,8 +614,8 @@ struct ContentView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                     .background(Color.green.opacity(0.9))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
@@ -710,13 +711,13 @@ struct ContentView: View {
                             }
                     )
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.largeTitle)
+                            .font(.title2)
                             .foregroundColor(secondaryTextColor)
                         Text("اختر صورة أو فيديو للبدء")
                             .foregroundColor(secondaryTextColor)
-                            .font(.subheadline)
+                            .font(.caption.bold())
                     }
                 }
 
@@ -777,7 +778,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minHeight: 190, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func aspectFitRect(imageSize: CGSize, in containerSize: CGSize) -> CGRect {
@@ -823,7 +824,7 @@ struct ContentView: View {
 
     // MARK: - Sliders with Center Markers
     private var slidersSection: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 5) {
             adjustmentRow(
                 title: "الشدة",
                 value: $intensity,
@@ -854,7 +855,7 @@ struct ContentView: View {
             )
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(surfaceFill)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay {
