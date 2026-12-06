@@ -1099,7 +1099,7 @@ struct ContentView: View {
         }
     }
 
-    private func makeFilteredVideoComposition(
+        private func makeFilteredVideoComposition(
         asset: AVAsset,
         filter: BuiltInFilter,
         intensity: Double,
@@ -1108,7 +1108,7 @@ struct ContentView: View {
         sharpness: Double,
         targetFPS: Int
     ) -> AVVideoComposition {
-        let composition = AVVideoComposition(asset: asset) { request in
+        let composition = AVMutableVideoComposition(asset: asset) { request in
             let sourceCI = request.sourceImage.clampedToExtent()
             if let cg = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(sourceCI, from: request.sourceImage.extent) {
                 let frameUI = UIImage(cgImage: cg)
