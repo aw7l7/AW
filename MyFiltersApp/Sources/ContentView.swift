@@ -35,7 +35,7 @@ enum VideoExportQuality: String, CaseIterable, Identifiable {
         }
     }
 
-        var preferredPreset: String {
+    var preferredPreset: String {
         switch self {
         case .originalMatch: return AVAssetExportPresetHEVCHighestQuality
         case .high1080p: return AVAssetExportPreset1920x1080
@@ -386,6 +386,7 @@ final class FilterProcessor {
         }
     }
 }
+
 // MARK: - Main View
 struct ContentView: View {
     @AppStorage("appAppearanceMode") private var appearanceModeRaw: String = AppAppearanceMode.dark.rawValue
@@ -1099,7 +1100,7 @@ struct ContentView: View {
         }
     }
 
-           private func makeFilteredVideoComposition(
+    private func makeFilteredVideoComposition(
         asset: AVAsset,
         filter: BuiltInFilter,
         intensity: Double,
@@ -1195,7 +1196,7 @@ struct ContentView: View {
         }
     }
 
-        private func exportAndSaveVideo(sourceURL: URL, quality: VideoExportQuality) {
+    private func exportAndSaveVideo(sourceURL: URL, quality: VideoExportQuality) {
         isExportingVideo = true
         let asset = AVURLAsset(url: sourceURL)
         let resolvedFPS: Int
@@ -1256,8 +1257,6 @@ struct ContentView: View {
             }
         }
     }
-            }
-      
 
     private func clearAppCache() {
         let fm = FileManager.default
@@ -1300,7 +1299,7 @@ struct ContentView: View {
             }
         }
     }
-
+}
 
 // MARK: - Video Transferable Helper
 struct VideoTransferable: Transferable {
