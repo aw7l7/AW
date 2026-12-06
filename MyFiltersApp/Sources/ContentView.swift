@@ -77,6 +77,9 @@ enum AppHaptics {
         generator.prepare()
         generator.notificationOccurred(.success)
     }
+        static var uiSpring: Animation {
+        .spring(response: 0.28, dampingFraction: 0.72, blendDuration: 0.1)
+    }
 }
 
 // MARK: - Appearance & Theme Options
@@ -1447,6 +1450,7 @@ struct SettingsView: View {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(currentAccent)
                                 }
+                                .animation(AppHaptics.uiSpring, value: videoExportQualityRaw)
                             }
                         }
                     }
@@ -1469,6 +1473,7 @@ Section("الصوت") {
                                 Text("تم")
                                     .font(.caption.bold())
                             }
+                            .animation(AppHaptics.uiSpring, value: cacheClearedNotice)
                         }
                         .foregroundColor(.red)
                     }
